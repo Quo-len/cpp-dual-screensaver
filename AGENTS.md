@@ -1,7 +1,7 @@
 # AGENTS.md — Guide for AI Agents and Developers Working on DualSaver
 
 DualSaver is a multi-monitor screensaver with 51 modes. It runs on Windows (Win32 app) and on
-Linux and macOS (SDL3 app, XScreenSaver module, macOS `.saver`). This file says
+Linux and macOS (SDL3 app, XScreenSaver module, macOS `.saver`), and in the browser (WebAssembly). This file says
 where code goes, which rules it must follow, and how to prove a change works.
 
 ---
@@ -49,12 +49,16 @@ dual-screensaver/                 # app sources
 ├── platform/posix/               # Linux/macOS backend implementations
 ├── platform/sdl/                 # SDL3 host & config UI (Linux/macOS app `dualsaver`)
 ├── platform/macos/               # macOS `.saver` bundle wrapper
+├── platform/web/                 # browser host: the ds_* functions the page calls, web backends
 ├── dual-screensaver.rc           # Win32 resources (UTF-16 LE!): dialogs, icons, RCDATA
 └── dual-screensaver.vcxproj      # MSBuild project, wildcard includes
+web/                              # the web page: plain HTML/CSS/JS, no build step or npm
 cmake/EmbedAssets.cmake           # non-Windows asset embedding (.incbin)
+cmake/WebApp.cmake                # Emscripten target, included by the web-release preset
 tests/                            # CTest tests, golden hashes, no_windows.h
 .github/workflows/build.yml       # Windows app build, benchmark, release artifacts
 .github/workflows/portable.yml    # CMake build + CTest on Windows, Linux, macOS
+.github/workflows/pages.yml       # browser build, published to GitHub Pages
 CMakeLists.txt, CMakePresets.json # CMake build (Windows app + portable targets + tests)
 justfile                          # task runner (PowerShell)
 ```
@@ -129,9 +133,20 @@ Portable code calls an interface header; each OS provides its own `.cpp`:
 | `utils/SysInfo.h` | CPU, memory, GPU, processes | `platform/win32/SysInfoWin32.cpp` | `platform/posix/SysInfoLinux.cpp`, `SysInfoMac.cpp` |
 | `utils/Font.h` | font metrics, atlas build | `platform/win32/FontGdi.cpp` (GDI) | `platform/posix/FontPosix.cpp` (stb_truetype, system font) |
 
+The browser uses `platform/web/` for the first three (assets with `bad_apple.bin` downloaded on demand, no
+settings store because the page keeps settings in `localStorage`, simulated system readings) and `FontPosix.cpp` for fonts.
+
 Win32-only helpers live in `platform/win32/`: `BackBuffer.*`, `FontGdi.*`, `SystemMetrics.*`.
 When adding a new OS dependency, add an interface header in `utils/` plus backends under
 `platform/win32/` and `platform/posix/`.
+
+### 3.5 Browser version
+`platform/web/HostWeb.cpp` runs one saver at a time. `ds_catalog()` gives the page every registered saver with its
+category, description and settings, so a new saver needs no change in `web/`. Only what the page must
+know beyond that (a file to download first, a note) goes in `kWebExtras`. `web/player.js` uploads each frame with
+WebGL; `web/settings.js` builds the controls. Savers drawn over the desktop get a screenshot, `web/desktop.webp`
+(taken in Windows Sandbox so it shows nothing personal); `web/desktop.js` lists where its windows are and
+`DesktopWeb.cpp` fills the `ScreenData` desktop fields from it, so change the image and the list together. Don't list savers or settings in JavaScript.
 
 ---
 
@@ -214,6 +229,8 @@ When adding a new OS dependency, add an interface header in `utils/` plus backen
 | Benchmark 1080p / 4K / on screen | `DualScreenSaver.exe --benchmark` / `--benchmark 4k` / `--benchmark visual` (same flags for `dualsaver`) |
 | Benchmark the Transparent option (Windows): time with keying, share of the screen changed | `DualScreenSaver.exe --benchmark transparent [4k]` |
 | Run one mode in a window | `DualScreenSaver.exe <alias>` |
+| Install Emscripten into `build/emsdk` (once) / build and smoke-test the browser version / serve it locally | `just web-setup` / `just web` / `just web-serve` |
+| Frame times of the browser version in Node | `node tests/web_smoke.mjs build/web-release/site --bench` |
 
 MSBuild directly:
 
@@ -225,7 +242,7 @@ $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere
 Redirect MSBuild output to a file. Piping it into `Select-Object -First N` can hang the build
 and leave `cl.exe` holding file locks.
 
-CMake presets: `windows-release`, `windows-debug`, `linux-release`, `macos-release`. On Windows,
+CMake presets: `windows-release`, `windows-debug`, `linux-release`, `macos-release`, `web-release`. On Windows,
 run CMake from a `vcvars64.bat` environment, as the `just cmake-*` recipes do.
 
 CTest tests:
@@ -236,6 +253,7 @@ CTest tests:
 - `settings_model`: settings window model (value clamp and rounding, labels, Cancel snapshot, sidebar rows).
 - `platform_services` (Linux/macOS): assets, settings path, system readings.
 - `sdl_smoke` (Linux/macOS): every mode renders 8 frames in a hidden SDL window.
+- `web_smoke` (`web-release` only): every mode draws in Node, before and after a resize.
 - `golden_frames` (Windows): renders 1280x720, 90 frames per mode, compares hashes of frames
   1, 30 and 90 with `tests/golden/windows.txt`; mismatching frames are dumped to `golden_diff/`.
 
@@ -247,6 +265,7 @@ Run these before calling anything done:
 3. `--benchmark`: every mode `PASS`, 0 GDI leaks; check `benchmark_report.txt`.
 4. If portable code changed: `just cmake-test`, plus `just linux-test` when Docker is available.
 5. If Win32 code changed (`platform/win32/`): `just lint-windows`.
+6. If `platform/web/`, `web/` or a portable service changed: `just web`, then check the page with `just web-serve`.
 
 Don't take over the user's screens to test (no `/s` fullscreen runs) unless asked; use the
 headless benchmark and golden checks.

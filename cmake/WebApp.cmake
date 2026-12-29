@@ -13,6 +13,7 @@ add_executable(dualsaver_web
     ${SRC}/utils/SysInfo.cpp
     ${SRC}/platform/web/HostWeb.cpp
     ${SRC}/platform/web/AssetsWeb.cpp
+    ${SRC}/platform/web/DesktopWeb.cpp
     ${SRC}/platform/web/SettingsStoreWeb.cpp
     ${SRC}/platform/web/SysInfoWeb.cpp)
 target_include_directories(dualsaver_web PRIVATE ${SRC} ${SRC}/core ${SRC}/gfx ${SRC}/utils ${SRC}/assets

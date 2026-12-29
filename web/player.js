@@ -1,4 +1,6 @@
 // Runs one saver at a time: calls the WebAssembly host every frame and draws its pixels with WebGL.
+import { Desktop } from "./desktop.js";
+
 
 const VERTEX_SHADER = `#version 300 es
 out vec2 uv;
@@ -27,6 +29,8 @@ export class Player {
     this.saver = null;
     this.paused = false;
     this.request = 0;
+    this.transparent = false;
+    this.desktop = new Desktop(ds);
     this.loadedAssets = new Set();
     this.onError = () => {};
 
@@ -86,16 +90,24 @@ export class Player {
       }
       if (this.saver !== saver) return; // another saver was opened meanwhile
     }
-    this.restart();
+    await this.restart();
   }
 
-  restart() {
+  async restart() {
+    const saver = this.saver;
+    this.transparent = this.call("ds_transparent", saver.id) !== 0;
+    if (this.transparent) {
+      // Without the screenshot savers fall back to their made-up desktop.
+      await this.desktop.load().catch(() => {});
+      if (this.saver !== saver) return;
+    }
     cancelAnimationFrame(this.request);
     this.fitCanvas();
+    this.fitDesktop();
     const seed = crypto.getRandomValues(new Uint32Array(1))[0];
-    this.call("ds_start", this.saver.id, this.canvas.width, this.canvas.height, seed);
+    this.call("ds_start", saver.id, this.canvas.width, this.canvas.height, seed);
     this.running = true;
-    this.canvas.classList.toggle("transparent", this.call("ds_transparent") !== 0);
+    this.canvas.classList.toggle("transparent", this.transparent);
     this.renderFrame();
     this.schedule();
   }
@@ -131,8 +143,13 @@ export class Player {
     return true;
   }
 
+  fitDesktop() {
+    if (this.transparent) this.desktop.fit(this.canvas.width, this.canvas.height);
+  }
+
   resize() {
     if (!this.running || !this.fitCanvas()) return;
+    this.fitDesktop();
     this.call("ds_resize", this.canvas.width, this.canvas.height);
     this.renderFrame();
   }
@@ -157,7 +174,7 @@ export class Player {
     const bytes = this.ds.HEAPU8.subarray(pixels, pixels + width * height * 4);
     gl.viewport(0, 0, width, height);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
-    gl.uniform1i(this.transparentUniform, this.call("ds_transparent"));
+    gl.uniform1i(this.transparentUniform, this.transparent);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 }

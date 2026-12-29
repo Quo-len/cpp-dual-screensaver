@@ -19,6 +19,14 @@ call("ds_load_bad_apple", ptr, badApple.length);
 
 // Every frame is 33 ms after the last one, however fast this runs.
 let clock = 1000000;
+// A plain desktop with one window, for the savers that draw over it.
+function setDesktop(width, height) {
+  const pixels = call("ds_desktop_begin", width, height);
+  ds.HEAPU8.fill(120, pixels, pixels + width * height * 4);
+  call("ds_desktop_window", width >> 2, height >> 2, width >> 1, height >> 1);
+  call("ds_desktop_end", height - 40);
+}
+
 let failures = 0;
 const fail = (saver, what) => {
   failures++;
@@ -43,6 +51,7 @@ function renderFrames(count, width, height) {
 if (savers.length === 0 || categories.length === 0) fail({ code: "catalog" }, "is empty");
 for (const saver of savers) {
   try {
+    setDesktop(...(bench ? [1920, 1080] : [1280, 720]));
     if (bench) {
       call("ds_start", saver.id, 1920, 1080, 1);
       renderFrames(15, 1920, 1080);
@@ -52,6 +61,7 @@ for (const saver of savers) {
     } else {
       if (!call("ds_start", saver.id, 1280, 720, 1)) fail(saver, "did not start");
       if (!renderFrames(90, 1280, 720).drew) fail(saver, "drew nothing");
+      setDesktop(500, 900);
       call("ds_resize", 500, 900);
       if (!renderFrames(90, 500, 900).drew) fail(saver, "drew nothing after a resize");
     }

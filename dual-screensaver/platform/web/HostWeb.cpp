@@ -3,6 +3,7 @@
 #include "ScreensaverRegistry.h"
 #include "ScreenData.h"
 #include "SettingsModel.h"
+#include "DesktopWeb.h"
 #include "settings/ClockSettings.h"
 #include "Clock.h"
 #include "PixelCanvas.h"
@@ -158,6 +159,7 @@ EMSCRIPTEN_KEEPALIVE void ds_resize(int width, int height) {
     g_screen.height = height;
     g_screen.pixels.assign(static_cast<size_t>(width) * height, g_screen.transparent ? 0x00000000 : 0xFF000000);
     g_screen.data.fullRedraw = true;
+    if (g_screen.transparent) ApplyDesktop(g_screen.data, width, height);
 }
 
 EMSCRIPTEN_KEEPALIVE int ds_start(int id, int width, int height, uint32_t seed) {
@@ -179,9 +181,10 @@ EMSCRIPTEN_KEEPALIVE void ds_test_clock(double ms) {
     SetTestClock(true, static_cast<uint64_t>(ms));
 }
 
-// Whether the running saver's pixels are premultiplied and see-through rather than opaque.
-EMSCRIPTEN_KEEPALIVE int ds_transparent() {
-    return g_screen.transparent;
+// Whether a saver, with its current settings, draws premultiplied see-through pixels.
+EMSCRIPTEN_KEEPALIVE int ds_transparent(int id) {
+    const ScreensaverDef* def = ScreensaverRegistry::GetById(id);
+    return def && def->IsTransparent();
 }
 
 // Draws the next frame and returns its 0xAARRGGBB pixels, or null when nothing changed.
@@ -207,6 +210,7 @@ EMSCRIPTEN_KEEPALIVE const uint32_t* ds_frame() {
     s.data.BeginFrameDamage();
     ScreensaverRegistry::Execute(s.def->id, ctx);
     if (s.transparent) ScreensaverRegistry::KeyOptionalTransparency(s.def, frame, s.data);
+    if (s.data.canCopyDesktop) ServeDesktopCopies(s.data);
     s.data.frameCounter++;
     const bool changed = s.data.dirtyAll || s.data.fullRedraw || !s.data.dirtyRects.empty();
     s.data.fullRedraw = false;

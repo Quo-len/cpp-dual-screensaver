@@ -10,6 +10,7 @@ let player;
 let settings;
 let category = -1; // -1: all
 let hudTimer = 0;
+let galleryScroll = 0;
 
 // Category names come in capitals for the desktop settings window.
 const categoryName = (index) =>
@@ -96,6 +97,7 @@ function toggleFullscreen() {
 }
 
 async function openSaver(saver) {
+  if (!$("home").hidden) galleryScroll = window.scrollY;
   $("home").hidden = true;
   $("player").hidden = false;
   document.title = `${saver.name} | DualSaver`;
@@ -117,7 +119,10 @@ function closeSaver() {
   player.stop();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   $("player").hidden = true;
-  $("home").hidden = false;
+  if ($("home").hidden) {
+    $("home").hidden = false;
+    window.scrollTo(0, galleryScroll);
+  }
   document.title = "DualSaver | Screensavers in your browser";
 }
 
@@ -149,6 +154,7 @@ function onKey(event) {
 }
 
 function bindControls() {
+  history.scrollRestoration = "manual"; // closeSaver returns to the same place in the gallery
   $("search").addEventListener("input", renderGallery);
   $("random").addEventListener("click", launchRandom);
   $("back").addEventListener("click", () => (location.hash = ""));

@@ -5,6 +5,8 @@ A multi-monitor screensaver in C++20 with 51 procedural, ASCII-art, transparent 
 **macOS** (a `.saver` bundle plus an app). Every display can show a different mode, and all drawing is done in software,
 so it needs no GPU.
 
+**[Try every mode in your browser](https://quo-len.github.io/win32-dual-screensaver/)**: the same C++ code, compiled to WebAssembly.
+
 > 📚 **Navigation**: [Features](#features) • [Visual Modes](#visual-modes-51-built-in) • [Windows](#installation-windows) • [Linux](#installation-linux) • [macOS](#installation-macos) • [Settings](#configuration--settings) • [Command Line](#command-line) • [Building](#building-from-source) • [🎬 Video Converter Guide](scripts/README.md)
 
 ---
@@ -358,6 +360,20 @@ cp -R build/macos-release/DualSaver.saver ~/Library/Screen\ Savers/
 The build produces `DualSaver.app` and `DualSaver.saver` in `build/macos-release/`, both universal (arm64 + x86_64).
 With `just`: `just build`, `just test`, `just install` (the `.saver` for this user) and `just package`
 (`dist/DualSaver-macOS.dmg`).
+
+### Web
+
+The [browser version](https://quo-len.github.io/win32-dual-screensaver/) compiles the same renderers to WebAssembly with
+Emscripten; the page in `web/` is plain HTML, CSS and JavaScript. It needs CMake 3.21+, Ninja, Git, Python and `just`:
+
+```bash
+just web-setup   # once: installs Emscripten into build/emsdk (about 2 GB)
+just web         # builds and smoke-tests build/web-release/site
+just web-serve   # the same, then serves it at http://localhost:8080
+```
+
+Pushes to `main` publish it to GitHub Pages (`.github/workflows/pages.yml`). Modes that draw over the desktop run over a
+screenshot of a Windows desktop there, and System Monitor shows simulated figures.
 
 ### Testing & Golden Hashes
 

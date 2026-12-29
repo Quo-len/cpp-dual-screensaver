@@ -201,11 +201,9 @@ button {
   height: 100%;
 }
 
-/* Stands in for the desktop behind savers that draw over it. */
+/* Behind savers that draw over the desktop; desktop.js relies on this placement. */
 #canvas.transparent {
-  background:
-    radial-gradient(circle at 75% 20%, rgb(251 191 146 / 0.75), transparent 38%),
-    linear-gradient(180deg, #2b2f6b 0%, #7a4d8f 45%, #d9788a 72%, #35345c 72.2%, #1b1d38 100%);
+  background: #1c4f9c url("desktop.webp") center bottom / cover;
 }
 
 .player-status {
