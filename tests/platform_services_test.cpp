@@ -30,9 +30,10 @@ int main(int argc, char** argv) {
     Check(!ExecutableDir().empty() && std::filesystem::is_directory(ExecutableDir()), "executable dir");
 
     SysSampler sampler;
-    sampler.Sample(true, true);
+    SysReadings r;
+    while (!sampler.Sample(true, true, r)) std::this_thread::yield();
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    const SysReadings r = sampler.Sample(true, true);
+    while (!sampler.Sample(true, true, r)) std::this_thread::yield();
     Check(!r.cores.empty(), "cpu cores");
     Check(r.total >= 0.0 && r.total <= 1.0, "cpu total in range");
     Check(r.memTotalGB > 0.0 && r.memUsedGB > 0.0 && r.memUsedGB <= r.memTotalGB, "memory figures");

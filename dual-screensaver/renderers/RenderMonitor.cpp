@@ -24,6 +24,7 @@ struct MonitorState {
     SysReadings readings;
     std::vector<float> history;
     uint64_t lastSampleTick = 0;
+    bool sampling = false;
     bool hasReadings = false;
 
     // Drawing
@@ -36,12 +37,14 @@ struct MonitorState {
     int drawnW = 0, drawnH = 0;
 };
 
-static void Sample(MonitorState& s) {
-    s.readings = s.sampler.Sample(g_MonitorShowGpu, g_MonitorShowProcesses);
+// Returns true once a new reading has arrived.
+static bool Sample(MonitorState& s) {
+    if (!s.sampler.Sample(g_MonitorShowGpu, g_MonitorShowProcesses, s.readings)) return false;
     s.history.push_back(static_cast<float>(s.readings.total));
     const size_t maxSamples = static_cast<size_t>((std::max)(2, std::clamp(g_MonitorHistory, 30, 300) * 1000 / std::clamp(g_MonitorRefresh, 250, 2000)));
     while (s.history.size() > maxSamples) s.history.erase(s.history.begin());
     s.hasReadings = true;
+    return true;
 }
 
 // ---------------------------------------------------------------- drawing
@@ -201,19 +204,20 @@ void RenderMonitor(const Frame& frame, ScreenData* data) {
 
     // Readings change only once per refresh; between refreshes the screen is left untouched.
     const uint64_t now = NowMs();
-    const bool refresh = !s.hasReadings || now - s.lastSampleTick >= static_cast<uint64_t>(std::clamp(g_MonitorRefresh, 250, 2000));
-    if (refresh) {
-        const bool first = !s.hasReadings;
-        Sample(s);
+    const uint64_t interval = static_cast<uint64_t>(std::clamp(g_MonitorRefresh, 250, 2000));
+    if (!s.sampling && (!s.hasReadings || now - s.lastSampleTick >= interval)) {
+        s.sampling = true;
         // Usage needs two samples; take the second one a quarter second after the first.
-        s.lastSampleTick = first ? now - static_cast<uint64_t>(std::clamp(g_MonitorRefresh, 250, 2000)) + 250 : now;
+        s.lastSampleTick = s.hasReadings ? now : now - interval + 250;
     }
+    const bool refresh = s.sampling && Sample(s);
+    if (refresh) s.sampling = false;
 
     s.canvas.Begin(frame, 0, 0, width, height);
     const bool redraw = refresh || data->fullRedraw || !s.drawn || s.drawnW != width || s.drawnH != height;
     if (redraw) {
         s.canvas.Clear(0x000000);
-        Draw(s, width, height);
+        if (s.hasReadings) Draw(s, width, height);
         s.drawn = true;
         s.drawnW = width;
         s.drawnH = height;

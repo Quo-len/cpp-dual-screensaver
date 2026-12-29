@@ -259,8 +259,9 @@ struct SysSampler::Impl {
 SysSampler::SysSampler() : impl(std::make_unique<Impl>()) {}
 SysSampler::~SysSampler() = default;
 
-SysReadings SysSampler::Sample(bool withGpu, bool withProcesses) {
-    return impl->Sample(withGpu, withProcesses);
+bool SysSampler::Sample(bool withGpu, bool withProcesses, SysReadings& out) {
+    out = impl->Sample(withGpu, withProcesses);
+    return true;
 }
 
 const std::string& SysSampler::GpuName() const {

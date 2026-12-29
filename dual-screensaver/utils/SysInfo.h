@@ -48,7 +48,9 @@ public:
     SysSampler(const SysSampler&) = delete;
     SysSampler& operator=(const SysSampler&) = delete;
 
-    SysReadings Sample(bool withGpu, bool withProcesses);
+    // Call repeatedly until it returns true, which means `out` holds a new reading. A slow
+    // backend reads in the background and returns false meanwhile.
+    bool Sample(bool withGpu, bool withProcesses, SysReadings& out);
     // Name of the first GPU, once a sample with GPU figures has been taken.
     const std::string& GpuName() const;
 

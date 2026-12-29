@@ -8,7 +8,9 @@
 #include <dxgi.h>
 #include <psapi.h>
 #include <algorithm>
+#include <chrono>
 #include <cstring>
+#include <future>
 #include <unordered_map>
 
 #pragma comment(lib, "pdh.lib")
@@ -46,6 +48,13 @@ bool SumCounter(PDH_HCOUNTER counter, double& sum) {
     return true;
 }
 
+struct PdhQuery {
+    PDH_HQUERY handle = NULL;
+    ~PdhQuery() {
+        if (handle) PdhCloseQuery(handle);
+    }
+};
+
 } // namespace
 
 struct SysSampler::Impl {
@@ -53,16 +62,18 @@ struct SysSampler::Impl {
     std::unordered_map<ULONG_PTR, uint64_t> prevProcTime;
     uint64_t prevSampleQpc = 0;
     std::vector<unsigned char> procBuffer;
-    PDH_HQUERY pdhQuery = NULL;
+    PdhQuery pdhQuery;
     PDH_HCOUNTER gpuLoadCounter = NULL;
     PDH_HCOUNTER gpuMemCounter = NULL;
     bool pdhTried = false;
     std::string gpuName = "GPU";
     double vramTotalGB = 0.0;
 
-    ~Impl() {
-        if (pdhQuery) PdhCloseQuery(pdhQuery);
-    }
+    // The GPU and process queries can take from 20 ms to over a second, so Sample runs on another
+    // thread. Until it finishes, that thread owns every member above. Keep `pending` last: it is
+    // destroyed first, and its destructor waits for the thread.
+    std::string shownGpuName = gpuName;
+    std::future<SysReadings> pending;
 
     void InitGpu() {
         pdhTried = true;
@@ -81,17 +92,17 @@ struct SysSampler::Impl {
             }
             factory->Release();
         }
-        if (PdhOpenQueryW(NULL, 0, &pdhQuery) != ERROR_SUCCESS) {
-            pdhQuery = NULL;
+        if (PdhOpenQueryW(NULL, 0, &pdhQuery.handle) != ERROR_SUCCESS) {
+            pdhQuery.handle = NULL;
             return;
         }
-        if (PdhAddEnglishCounterW(pdhQuery, L"\\GPU Engine(*engtype_3D)\\Utilization Percentage", 0, &gpuLoadCounter) != ERROR_SUCCESS) {
+        if (PdhAddEnglishCounterW(pdhQuery.handle, L"\\GPU Engine(*engtype_3D)\\Utilization Percentage", 0, &gpuLoadCounter) != ERROR_SUCCESS) {
             gpuLoadCounter = NULL;
         }
-        if (PdhAddEnglishCounterW(pdhQuery, L"\\GPU Adapter Memory(*)\\Dedicated Usage", 0, &gpuMemCounter) != ERROR_SUCCESS) {
+        if (PdhAddEnglishCounterW(pdhQuery.handle, L"\\GPU Adapter Memory(*)\\Dedicated Usage", 0, &gpuMemCounter) != ERROR_SUCCESS) {
             gpuMemCounter = NULL;
         }
-        PdhCollectQueryData(pdhQuery);
+        PdhCollectQueryData(pdhQuery.handle);
     }
 
     SysReadings Sample(bool withGpu, bool withProcesses) {
@@ -133,7 +144,7 @@ struct SysSampler::Impl {
         // GPU
         if (withGpu) {
             if (!pdhTried) InitGpu();
-            if (pdhQuery && PdhCollectQueryData(pdhQuery) == ERROR_SUCCESS) {
+            if (pdhQuery.handle && PdhCollectQueryData(pdhQuery.handle) == ERROR_SUCCESS) {
                 double load = 0.0, mem = 0.0;
                 if (gpuLoadCounter && SumCounter(gpuLoadCounter, load)) {
                     r.gpuValid = true;
@@ -197,12 +208,21 @@ struct SysSampler::Impl {
 SysSampler::SysSampler() : impl(std::make_unique<Impl>()) {}
 SysSampler::~SysSampler() = default;
 
-SysReadings SysSampler::Sample(bool withGpu, bool withProcesses) {
-    return impl->Sample(withGpu, withProcesses);
+bool SysSampler::Sample(bool withGpu, bool withProcesses, SysReadings& out) {
+    std::future<SysReadings>& pending = impl->pending;
+    if (!pending.valid()) {
+        pending = std::async(std::launch::async, [impl = impl.get(), withGpu, withProcesses] {
+            return impl->Sample(withGpu, withProcesses);
+        });
+    }
+    if (pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+    out = pending.get();
+    impl->shownGpuName = impl->gpuName;
+    return true;
 }
 
 const std::string& SysSampler::GpuName() const {
-    return impl->gpuName;
+    return impl->shownGpuName;
 }
 
 ProcessUsage ReadProcessUsage() {

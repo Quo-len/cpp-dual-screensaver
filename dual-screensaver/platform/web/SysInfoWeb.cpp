@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <utility>
 
 namespace {
 
@@ -43,7 +44,7 @@ const std::string& SysSampler::GpuName() const {
     return impl->gpuName;
 }
 
-SysReadings SysSampler::Sample(bool withGpu, bool withProcesses) {
+bool SysSampler::Sample(bool withGpu, bool withProcesses, SysReadings& out) {
     const double t = static_cast<double>(NowMs()) / 1000.0;
     SysReadings r;
     for (int i = 0; i < CORES; ++i) {
@@ -66,5 +67,6 @@ SysReadings SysSampler::Sample(bool withGpu, bool withProcesses) {
         }
         KeepBusiestProcesses(r.processes);
     }
-    return r;
+    out = std::move(r);
+    return true;
 }
