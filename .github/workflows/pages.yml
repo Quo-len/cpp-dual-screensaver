@@ -1,0 +1,68 @@
+name: Browser version
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'dual-screensaver/**'
+      - '!dual-screensaver/platform/win32/**'
+      - '!dual-screensaver/platform/sdl/**'
+      - '!dual-screensaver/platform/macos/**'
+      - 'web/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'CMakePresets.json'
+      - 'tests/web_smoke.mjs'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  EMSDK_VERSION: 7.0.5  # keep in step with emsdk_version in justfile
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Ninja
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+
+      - name: Install Emscripten
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git build/emsdk
+          build/emsdk/emsdk install "$EMSDK_VERSION"
+          build/emsdk/emsdk activate "$EMSDK_VERSION"
+
+      - name: Build
+        run: |
+          cmake --preset web-release
+          cmake --build --preset web-release
+
+      - name: Test
+        run: ctest --preset web-release
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web-release/site
+
+      - id: deployment
+        uses: actions/deploy-pages@v4

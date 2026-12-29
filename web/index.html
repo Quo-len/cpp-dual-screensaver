@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DualSaver | Screensavers in your browser</title>
+    <meta
+      name="description"
+      content="Try every DualSaver screensaver live: the same C++ that runs on Windows, Linux and macOS, compiled to WebAssembly."
+    />
+    <meta name="theme-color" content="#0d0e15" />
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="main.js"></script>
+  </head>
+  <body>
+    <main id="home">
+      <header class="home-header">
+        <h1>DualSaver</h1>
+        <p>
+          <span id="saver-count">Dozens of</span> screensavers for Windows, Linux and macOS. Try them here first: this is
+          the same C++ code, running in your browser.
+        </p>
+        <div class="action-bar">
+          <a class="btn primary" href="https://github.com/Quo-len/win32-dual-screensaver/releases/latest">Download</a>
+          <button class="btn" id="random" type="button" disabled>Launch random</button>
+          <a class="btn" href="https://github.com/Quo-len/win32-dual-screensaver">Source on GitHub</a>
+        </div>
+        <input id="search" type="search" placeholder="Search screensavers" aria-label="Search screensavers" />
+        <div id="categories" class="categories" role="group" aria-label="Category"></div>
+      </header>
+      <p id="status" class="status" role="status">Loading screensavers…</p>
+      <div id="grid" class="grid"></div>
+    </main>
+
+    <section id="player" class="player" aria-label="Screensaver" hidden>
+      <canvas id="canvas"></canvas>
+      <p id="player-status" class="player-status" role="status"></p>
+      <div id="hud" class="hud">
+        <div class="hud-group">
+          <button id="back" class="hud-btn" type="button" title="Back to the gallery (Esc)">← Back</button>
+          <div class="hud-title">
+            <h2 id="saver-name"></h2>
+            <span id="saver-category"></span>
+          </div>
+        </div>
+        <div class="hud-group">
+          <button id="pause" class="hud-btn" type="button" title="Pause or resume (Space)">Pause</button>
+          <button id="open-settings" class="hud-btn" type="button" title="Settings (S)">Settings</button>
+          <button id="fullscreen" class="hud-btn" type="button" title="Fullscreen (F)">Fullscreen</button>
+        </div>
+      </div>
+      <aside id="settings" class="settings" aria-label="Settings" hidden>
+        <header>
+          <h3>Settings</h3>
+          <button id="close-settings" class="hud-btn" type="button" title="Close (Esc)" aria-label="Close settings">✕</button>
+        </header>
+        <div id="settings-body" class="settings-body"></div>
+        <footer>
+          <button id="reset-settings" class="btn" type="button">Reset to defaults</button>
+        </footer>
+      </aside>
+    </section>
+  </body>
+</html>

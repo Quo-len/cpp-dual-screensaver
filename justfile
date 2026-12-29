@@ -12,6 +12,9 @@ scr := ".\\dual-screensaver\\x64\\Release\\DualScreenSaver.scr"
 preset := if os() == "macos" { "macos-release" } else { "linux-release" }
 app := if os() == "macos" { "build/macos-release/DualSaver.app/Contents/MacOS/DualSaver" } else { "build/linux-release/dualsaver" }
 
+# Emscripten release for the browser version; keep in step with .github/workflows/pages.yml
+emsdk_version := "7.0.5"
+
 # Ubuntu packages for the Docker recipes: compiler, SDL3's X11/Wayland headers (found through
 # pkg-config; without it SDL silently drops Wayland) and rpm for cpack
 linux_deps := "g++ cmake ninja-build pkg-config git ca-certificates rpm libx11-dev libxext-dev libxcursor-dev libxi-dev libxrandr-dev libxss-dev libxfixes-dev libxtst-dev libwayland-dev libxkbcommon-dev wayland-protocols libegl1-mesa-dev libdecor-0-dev"
@@ -54,6 +57,37 @@ linux-test:
 # Build the Linux .deb, .rpm and .tar.gz in an Ubuntu container into dist/ (needs Docker)
 linux-package:
     docker run --rm -v "{{justfile_directory()}}:/src:ro" -v "{{justfile_directory()}}/dist:/out" ubuntu:24.04 bash -c "{{docker_build}} && cd /tmp/b && cpack -G 'DEB;RPM;TGZ' >/dev/null && cp *.deb *.rpm *.tar.gz /out/ && chown --reference=/src /out/* && ls -l /out"
+
+# Install the pinned Emscripten SDK into build/emsdk (about 2 GB, needed once by the web recipes)
+[windows]
+web-setup:
+    if (-not (Test-Path build/emsdk)) { git clone --depth 1 https://github.com/emscripten-core/emsdk.git build/emsdk }
+    build/emsdk/emsdk.bat install {{emsdk_version}}; if ($LASTEXITCODE -eq 0) { build/emsdk/emsdk.bat activate {{emsdk_version}} }; exit $LASTEXITCODE
+
+[unix]
+web-setup:
+    [ -d build/emsdk ] || git clone --depth 1 https://github.com/emscripten-core/emsdk.git build/emsdk
+    build/emsdk/emsdk install {{emsdk_version}} && build/emsdk/emsdk activate {{emsdk_version}}
+
+# Build the browser version into build/web-release/site and smoke-test it (run web-setup first)
+[windows]
+web:
+    $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -prerelease -property installationPath; cmd /c "call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul 2>nul && cmake --preset web-release && cmake --build --preset web-release && ctest --preset web-release"; exit $LASTEXITCODE
+
+[unix]
+web:
+    cmake --preset web-release
+    cmake --build --preset web-release
+    ctest --preset web-release
+
+# Serve the browser version at http://localhost:8080
+[windows]
+web-serve: web
+    build/emsdk/upstream/emscripten/emrun.exe --no-browser --port 8080 build/web-release/site
+
+[unix]
+web-serve: web
+    build/emsdk/upstream/emscripten/emrun --no-browser --port 8080 build/web-release/site
 
 # Find copy-pasted code with jscpd (needs Node; settings in .jscpd.json, HTML report in jscpd-report/)
 dupes:

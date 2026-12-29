@@ -30,17 +30,25 @@
       "inherits": "base",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "CMAKE_OSX_ARCHITECTURES": "arm64;x86_64" },
       "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" }
+    },
+    {
+      "name": "web-release",
+      "inherits": "base",
+      "toolchainFile": "${sourceDir}/build/emsdk/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
     }
   ],
   "buildPresets": [
     { "name": "windows-release", "configurePreset": "windows-release" },
     { "name": "windows-debug", "configurePreset": "windows-debug" },
     { "name": "linux-release", "configurePreset": "linux-release" },
-    { "name": "macos-release", "configurePreset": "macos-release" }
+    { "name": "macos-release", "configurePreset": "macos-release" },
+    { "name": "web-release", "configurePreset": "web-release" }
   ],
   "testPresets": [
     { "name": "windows-release", "configurePreset": "windows-release", "output": { "outputOnFailure": true } },
     { "name": "linux-release", "configurePreset": "linux-release", "output": { "outputOnFailure": true } },
-    { "name": "macos-release", "configurePreset": "macos-release", "output": { "outputOnFailure": true } }
+    { "name": "macos-release", "configurePreset": "macos-release", "output": { "outputOnFailure": true } },
+    { "name": "web-release", "configurePreset": "web-release", "output": { "outputOnFailure": true } }
   ]
 }

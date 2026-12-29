@@ -19,10 +19,35 @@ add_library(dualsaver_portable STATIC
 )
 target_include_directories(dualsaver_portable PUBLIC ${SRC}/utils ${SRC}/gfx)
 
-# Everything renderers compile against must build without <windows.h>. This object library
-# is never linked; it only proves that, on every OS (on Windows, windows.h is stubbed out).
 file(GLOB CORE_RENDERERS CONFIGURE_DEPENDS ${SRC}/renderers/*.cpp)
 file(GLOB CORE_SETTINGS  CONFIGURE_DEPENDS ${SRC}/settings/*.cpp)
+
+if(NOT WIN32)
+    # Every renderer plus the portable drawing code; hosts add their platform layer.
+    set(PORTABLE_CORE_SOURCES
+        ${CORE_RENDERERS} ${CORE_SETTINGS}
+        ${SRC}/core/ScreensaverRegistry.cpp
+        ${SRC}/core/SettingsModel.cpp
+        ${SRC}/core/Settings.cpp
+        ${SRC}/platform/posix/FontPosix.cpp
+        ${SRC}/gfx/GlyphAtlas.cpp
+        ${SRC}/gfx/Overlay.cpp
+        ${SRC}/utils/Perlin.cpp
+        ${SRC}/gfx/PixelCanvas.cpp
+        ${SRC}/gfx/RetroCanvas.cpp)
+    include(FetchContent)
+    FetchContent_Declare(stb
+        GIT_REPOSITORY https://github.com/nothings/stb.git
+        GIT_TAG 21866938dc8288aec83f31bb02e655a0d3847cd7)
+endif()
+
+if(EMSCRIPTEN)
+    include(cmake/WebApp.cmake)
+    return()
+endif()
+
+# Everything renderers compile against must build without <windows.h>. This object library
+# is never linked; it only proves that, on every OS (on Windows, windows.h is stubbed out).
 add_library(dualsaver_core_check OBJECT
     ${CORE_RENDERERS} ${CORE_SETTINGS}
     ${SRC}/core/ScreensaverRegistry.cpp
@@ -207,22 +232,7 @@ if(DUALSAVER_SDL)
         target_link_libraries(dualsaver PRIVATE SDL3::SDL3)
         set(GOLDEN_FILE ${CMAKE_SOURCE_DIR}/tests/golden/windows.txt)
     else()
-        FetchContent_Declare(stb
-            GIT_REPOSITORY https://github.com/nothings/stb.git
-            GIT_TAG 21866938dc8288aec83f31bb02e655a0d3847cd7)
         FetchContent_MakeAvailable(stb)
-        # Every renderer plus the portable drawing code; hosts add their platform layer.
-        set(PORTABLE_CORE_SOURCES
-            ${CORE_RENDERERS} ${CORE_SETTINGS}
-            ${SRC}/core/ScreensaverRegistry.cpp
-            ${SRC}/core/SettingsModel.cpp
-            ${SRC}/core/Settings.cpp
-            ${SRC}/platform/posix/FontPosix.cpp
-            ${SRC}/gfx/GlyphAtlas.cpp
-            ${SRC}/gfx/Overlay.cpp
-            ${SRC}/utils/Perlin.cpp
-            ${SRC}/gfx/PixelCanvas.cpp
-            ${SRC}/gfx/RetroCanvas.cpp)
         add_executable(dualsaver ${SDL_HOST_SOURCES} ${PORTABLE_CORE_SOURCES})
         target_include_directories(dualsaver PRIVATE ${stb_SOURCE_DIR})
         target_link_libraries(dualsaver PRIVATE dualsaver_platform SDL3::SDL3)
