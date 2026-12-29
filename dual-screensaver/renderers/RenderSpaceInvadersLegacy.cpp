@@ -245,6 +245,7 @@ struct InvadersState {
 
     // Internal Dynamic Framebuffer
     std::vector<uint32_t> fb;
+    ScaledPresenter presenter;
 };
 
 // ============================================================================
@@ -1045,7 +1046,7 @@ void RenderSpaceInvadersLegacy(const Frame& frame, ScreenData* data) {
     RenderArcadeFrame(s);
 
     // Fullscreen Pixel-Perfect Stretched Blit (Fills 100% of the screen, NO blank bars)
-    PresentScaledPixels(frame, 0, 0, width, height, s.fb.data(), s.virtualW, s.virtualH);
+    s.presenter.Present(frame, *data, s.fb.data(), s.virtualW, s.virtualH);
 }
 
 } // namespace SpaceInvadersLegacy

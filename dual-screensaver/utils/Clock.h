@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
 
-// Milliseconds since an arbitrary start, like GetTickCount64. Tests freeze it with
+// Milliseconds since an arbitrary start, precise to 1 ms. Tests freeze it with
 // SetTestClock so every frame depends only on its frame number.
 uint64_t NowMs();
 inline uint32_t NowMs32() { return static_cast<uint32_t>(NowMs()); }

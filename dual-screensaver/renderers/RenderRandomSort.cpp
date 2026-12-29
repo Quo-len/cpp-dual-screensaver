@@ -59,6 +59,7 @@ struct SortState {
     int virtualW = 455;
     int virtualH = BASE_ARCADE_H;
     std::vector<uint32_t> fb;
+    ScaledPresenter presenter;
 
     std::vector<int> sortArray;
     int sortState = 0;
@@ -609,7 +610,7 @@ void RenderRandomSort(const Frame& frame, ScreenData* data) {
     RenderArcadeFrame(s);
 
     // Fullscreen Pixel-Perfect Stretched Blit (Fills 100% of the screen, zero black bars)
-    PresentScaledPixels(frame, 0, 0, width, height, s.fb.data(), s.virtualW, s.virtualH);
+    s.presenter.Present(frame, *data, s.fb.data(), s.virtualW, s.virtualH);
 }
 
 // Register as Screensaver ID 15

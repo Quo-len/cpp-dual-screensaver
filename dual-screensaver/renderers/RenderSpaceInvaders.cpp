@@ -219,6 +219,7 @@ struct InvadersState {
 
     // Internal Dynamic Framebuffer
     std::vector<uint32_t> fb;
+    ScaledPresenter presenter;
 
     operator RetroCanvas() { return { fb.data(), virtualW, virtualH }; }
 };
@@ -1128,7 +1129,7 @@ void RenderSpaceInvaders(const Frame& frame, ScreenData* data) {
     RenderArcadeFrame(s);
 
     // Fullscreen Pixel-Perfect Stretched Blit
-    PresentScaledPixels(frame, 0, 0, width, height, s.fb.data(), s.virtualW, s.virtualH);
+    s.presenter.Present(frame, *data, s.fb.data(), s.virtualW, s.virtualH);
 }
 
 } // namespace SpaceInvaders

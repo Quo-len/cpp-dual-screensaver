@@ -284,12 +284,12 @@ void RenderRubik(const Frame& frame, ScreenData* data) {
     const int textTop = static_cast<int>(height * 0.86f);
     const IRect screen = frame.Bounds();
     const IRect textRows = { 0, textTop, width, (std::min)(height, textTop + s.charH * 3) };
-    IRect clear = s.lastBox;
-    if (g_RubikShowMoves) clear = UnionRects(clear, textRows);
-    if (full) s.canvas.Clear(0x000000);
-    else if (!clear.Empty()) {
-        const IRect c = IntersectRects(clear, screen);
+    if (full) {
+        s.canvas.Clear(0x000000);
+    } else {
+        const IRect& c = s.lastBox;
         s.canvas.FillRect(c.left, c.top, c.right - c.left, c.bottom - c.top, 0x000000);
+        if (g_RubikShowMoves) s.canvas.FillRect(0, textRows.top, width, textRows.bottom - textRows.top, 0x000000);
     }
 
     int animFace = -1;
@@ -321,13 +321,12 @@ void RenderRubik(const Frame& frame, ScreenData* data) {
         }
     }
 
-
-    s.lastBox = box;
     if (!full) {
-        const IRect dirty = IntersectRects(UnionRects(clear, box), screen);
         data->MarkClean();
-        if (!dirty.Empty()) data->MarkDirty(dirty);
+        data->MarkDirty(IntersectRects(UnionRects(s.lastBox, box), screen));
+        if (g_RubikShowMoves) data->MarkDirty(textRows);
     }
+    s.lastBox = box;
 }
 
 REGISTER_SCREENSAVER(

@@ -1,6 +1,6 @@
 #include "ScreensaverRegistry.h"
 #include "ScreenData.h"
-#include "PixelCanvas.h"
+#include "Overlay.h"
 #include "Clock.h"
 #include "Random.h"
 #include "settings/GlitchSettings.h"
@@ -42,16 +42,8 @@ struct GlitchState {
     uint64_t lastTick = 0;
     float burstTimer = 0.0f;
     float burstRemaining = 0.0f;
-    bool hadArtifacts = false;
+    OverlayDamage damage;
 };
-
-inline uint32_t PremulARGB(uint8_t a, uint8_t r, uint8_t g, uint8_t b) {
-    const uint32_t pa = a;
-    const uint32_t pr = (static_cast<uint32_t>(r) * pa + 127) / 255;
-    const uint32_t pg = (static_cast<uint32_t>(g) * pa + 127) / 255;
-    const uint32_t pb = (static_cast<uint32_t>(b) * pa + 127) / 255;
-    return (pa << 24) | (pr << 16) | (pg << 8) | pb;
-}
 
 inline uint32_t FastHash(uint32_t x) {
     x ^= x >> 16;
@@ -174,6 +166,13 @@ void SpawnArtifact(GlitchArtifact& a, int w, int h, bool inBurst) {
     }
 }
 
+constexpr int TEAR_SHIFT = 8; // how far a tear band's rows are shifted sideways, at most
+
+IRect ArtifactBox(const GlitchArtifact& a) {
+    const int side = a.kind == ArtifactKind::TearBand ? TEAR_SHIFT : 0;
+    return { a.x - side, a.y, a.x + a.w + side, a.y + a.h };
+}
+
 void DrawArtifact(const Frame& frame, const GlitchArtifact& a, bool colorShift, uint64_t frameIdx) {
     const int x0 = (std::max)(0, a.x);
     const int y0 = (std::max)(0, a.y);
@@ -199,7 +198,7 @@ void DrawArtifact(const Frame& frame, const GlitchArtifact& a, bool colorShift, 
             : PremulARGB(static_cast<uint8_t>(alpha / 2), 180, 180, 180);
         for (int y = y0; y < y1; ++y) {
             const uint32_t rowHash = FastHash(tickSeed ^ static_cast<uint32_t>(y * 131));
-            const int shift = static_cast<int>(rowHash % 17) - 8;
+            const int shift = static_cast<int>(rowHash % (2 * TEAR_SHIFT + 1)) - TEAR_SHIFT;
             const int rx0 = (std::max)(0, x0 + shift);
             const int rx1 = (std::min)(frame.width, x1 + shift);
             uint32_t* row = frame.Row(y);
@@ -217,18 +216,16 @@ void DrawArtifact(const Frame& frame, const GlitchArtifact& a, bool colorShift, 
         for (int y = y0; y < y1; ++y) {
             uint32_t* row = frame.Row(y);
             const int cy = (y - y0) / sub;
-            for (int x = x0; x < x1; ++x) {
-                const int cx = (x - x0) / sub;
+            for (int cx = 0; x0 + cx * sub < x1; ++cx) {
                 const uint32_t h = FastHash(a.seed ^ static_cast<uint32_t>(cx * 73 + cy * 313));
                 if ((h & 3u) == 0) continue;
                 uint8_t r = 0, g = 0, b = 0;
                 PickRgbPalette(static_cast<uint8_t>(h >> 4), colorShift, r, g, b);
                 // Subtle scanline modulation inside corrupted VRAM blocks
-                if ((y & 1) == 0) {
-                    row[x] = PremulARGB(alpha, r, g, b);
-                } else {
-                    row[x] = PremulARGB(static_cast<uint8_t>(alpha / 2), r / 2, g / 2, b / 2);
-                }
+                const uint32_t col = (y & 1) == 0
+                    ? PremulARGB(alpha, r, g, b)
+                    : PremulARGB(static_cast<uint8_t>(alpha / 2), r / 2, g / 2, b / 2);
+                std::fill(row + x0 + cx * sub, row + (std::min)(x1, x0 + (cx + 1) * sub), col);
             }
         }
         break;
@@ -321,7 +318,6 @@ void RenderGlitch(const Frame& frame, ScreenData* data) {
     const int maxSpawns = inBurst ? 4 : 1;
 
     int spawned = 0;
-    bool hasActive = false;
 
     for (auto& a : s.pool) {
         if (a.active) {
@@ -337,16 +333,13 @@ void RenderGlitch(const Frame& frame, ScreenData* data) {
                 ++spawned;
             }
         }
-        if (a.active) {
-            hasActive = true;
-            DrawArtifact(frame, a, g_GlitchColorShift, data->frameCounter);
-        }
+        if (a.active) s.damage.Add(ArtifactBox(a));
     }
 
-    if (hasActive || s.hadArtifacts) {
-        data->dirtyAll = true;
+    s.damage.Begin(frame, *data);
+    for (const GlitchArtifact& a : s.pool) {
+        if (a.active) DrawArtifact(frame, a, g_GlitchColorShift, data->frameCounter);
     }
-    s.hadArtifacts = hasActive;
 }
 
 REGISTER_SCREENSAVER(
@@ -356,6 +349,6 @@ REGISTER_SCREENSAVER(
     { "glitch", "artifacts", "crt" },
     WRAP_FRAME(RenderGlitch),
     GetGlitchSettings(),
-    false,
+    true,
     true
 );

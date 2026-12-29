@@ -60,6 +60,7 @@ struct SnakeState {
     int virtualW = 455;
     int virtualH = BASE_ARCADE_H;
     std::vector<uint32_t> fb;
+    ScaledPresenter presenter;
 
     // Grid Dimensions
     int cols = 0;
@@ -1031,7 +1032,7 @@ void RenderSnake(const Frame& frame, ScreenData* data) {
     RenderArcadeFrame(s);
 
     // Pixel-Perfect Stretched Blit (Fills 100% of the display with zero black bars)
-    PresentScaledPixels(frame, 0, 0, width, height, s.fb.data(), s.virtualW, s.virtualH);
+    s.presenter.Present(frame, *data, s.fb.data(), s.virtualW, s.virtualH);
 }
 
 // Register as Screensaver ID 27

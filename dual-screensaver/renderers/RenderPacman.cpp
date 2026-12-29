@@ -86,6 +86,7 @@ struct PacmanState {
 
     std::vector<uint8_t> maze;
     std::vector<uint32_t> fb;
+    ScaledPresenter presenter;
     std::vector<int> eatenDistToGate;
 
     // Pre-rasterized walls and gate, rebuilt only when a new maze is generated
@@ -1400,7 +1401,7 @@ void RenderPacman(const Frame& frame, ScreenData* data) {
 
     RenderPacmanBoard(s);
 
-    PresentScaledPixels(frame, 0, 0, width, height, s.fb.data(), s.virtualW, s.virtualH);
+    s.presenter.Present(frame, *data, s.fb.data(), s.virtualW, s.virtualH);
 }
 
 // Register as Screensaver ID 29

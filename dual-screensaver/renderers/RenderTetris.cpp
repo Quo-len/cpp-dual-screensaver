@@ -134,6 +134,7 @@ struct TetrisState {
     int virtualW = 512;
     int virtualH = BASE_TETRIS_H;
     std::vector<uint32_t> fb;
+    ScaledPresenter presenter;
 
     // Board matrix: 0=empty, 1..7=tetromino block color
     uint8_t board[BOARD_ROWS][BOARD_COLS] = { 0 };
@@ -934,7 +935,7 @@ void RenderTetris(const Frame& frame, ScreenData* data) {
 
     RenderTetrisFrame(s);
 
-    PresentScaledPixels(frame, 0, 0, width, height, s.fb.data(), s.virtualW, s.virtualH);
+    s.presenter.Present(frame, *data, s.fb.data(), s.virtualW, s.virtualH);
 }
 
 // Register as Screensaver ID 30

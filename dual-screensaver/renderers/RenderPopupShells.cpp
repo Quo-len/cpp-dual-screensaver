@@ -297,26 +297,19 @@ void DrawShell(const Frame& f, ShellsState& s, const PopupShell& sh, int themeMo
     const uint8_t brAlpha = static_cast<uint8_t>(std::clamp(235.0f * env, 0.0f, 255.0f));
 
     // Terminal body & titlebar fill with subtle alternating scanlines
+    const uint32_t bodyCol[2] = { PremulARGB(bgAlpha, 11, 15, 21), PremulARGB(bgAlpha, 9, 13, 19) };
+    const uint32_t titleCol = PremulARGB(static_cast<uint8_t>(std::min<int>(255, bgAlpha + 12)),
+        static_cast<uint8_t>(18 + th.brR / 10),
+        static_cast<uint8_t>(22 + th.brG / 10),
+        static_cast<uint8_t>(28 + th.brB / 10));
+    const uint32_t borderCol = PremulARGB(brAlpha, th.brR, th.brG, th.brB);
     for (int y = y0; y < y1; ++y) {
         uint32_t* row = f.Row(y);
         const bool isBorderY = (y == y0 || y == y1 - 1 || y == y0 + titleH);
-        const bool inTitle = y < y0 + titleH;
-        const int scan = (!inTitle && (y & 1)) ? -2 : 0;
-        const uint32_t bodyCol = PremulARGB(bgAlpha,
-            static_cast<uint8_t>(11 + scan),
-            static_cast<uint8_t>(15 + scan),
-            static_cast<uint8_t>(21 + scan));
-        const uint32_t titleCol = PremulARGB(static_cast<uint8_t>(std::min<int>(255, bgAlpha + 12)),
-            static_cast<uint8_t>(18 + th.brR / 10),
-            static_cast<uint8_t>(22 + th.brG / 10),
-            static_cast<uint8_t>(28 + th.brB / 10));
-        const uint32_t borderCol = PremulARGB(brAlpha, th.brR, th.brG, th.brB);
-        const uint32_t fill = isBorderY ? borderCol : (inTitle ? titleCol : bodyCol);
+        const uint32_t fill = isBorderY ? borderCol : (y < y0 + titleH ? titleCol : bodyCol[y & 1]);
 
         BlendPremul(row[x0], borderCol);
-        for (int x = x0 + 1; x < x1 - 1; ++x) {
-            BlendPremul(row[x], fill);
-        }
+        BlendRow(row + x0 + 1, x1 - x0 - 2, fill);
         BlendPremul(row[x1 - 1], borderCol);
     }
 
@@ -407,11 +400,9 @@ void DrawShell(const Frame& f, ShellsState& s, const PopupShell& sh, int themeMo
             uint32_t* row = f.Row(y);
             for (int x = x0; x < x1; ++x) {
                 const uint32_t p = row[x];
-                const uint32_t a = ((p >> 24) * scale256) >> 8;
-                const uint32_t r = (((p >> 16) & 0xFF) * scale256) >> 8;
-                const uint32_t g = (((p >> 8) & 0xFF) * scale256) >> 8;
-                const uint32_t b = ((p & 0xFF) * scale256) >> 8;
-                row[x] = (a << 24) | (r << 16) | (g << 8) | b;
+                const uint32_t ag = ((p >> 8) & 0x00FF00FFu) * scale256;
+                const uint32_t rb = (p & 0x00FF00FFu) * scale256;
+                row[x] = (ag & 0xFF00FF00u) | ((rb >> 8) & 0x00FF00FFu);
             }
         }
     }

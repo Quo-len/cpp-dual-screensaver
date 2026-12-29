@@ -1,5 +1,6 @@
 // The drawing helpers of the transparent savers: keying out black and redrawing only what changed.
 #include "Overlay.h"
+#include "PixelCanvas.h"
 #include "ScreenData.h"
 #include <cstdio>
 #include <initializer_list>
@@ -126,6 +127,77 @@ static void TestBlendPremul() {
     Check(dst == 0xFF00FF00u, "opaque source replaces the pixel");
 }
 
+// The 4-pixel fast path must match BlendPremul for every alpha, including the odd pixels at the end.
+static void TestBlendRow() {
+    constexpr int W = 11;
+    bool okColor = true, okPixels = true;
+    uint32_t seed = 7;
+    auto next = [&] { return seed = seed * 1664525u + 1013904223u; };
+    for (int round = 0; round < 64; ++round) {
+        for (int a = 0; a < 256; ++a) {
+            uint32_t dst[W], rgb[W], want[W];
+            for (int x = 0; x < W; ++x) {
+                const uint8_t da = static_cast<uint8_t>(next() >> 24);
+                const uint32_t c = next() >> 8;
+                dst[x] = x % 5 == 0 ? 0u : PremulARGB(da, static_cast<uint8_t>(c >> 16), static_cast<uint8_t>(c >> 8), static_cast<uint8_t>(c));
+                rgb[x] = next();
+                want[x] = dst[x];
+            }
+            uint32_t row[W];
+            const uint8_t alpha = static_cast<uint8_t>(a);
+            auto premul = [&](uint32_t c) { return PremulARGB(alpha, static_cast<uint8_t>(c >> 16), static_cast<uint8_t>(c >> 8), static_cast<uint8_t>(c)); };
+
+            for (int x = 0; x < W; ++x) { row[x] = dst[x]; BlendPremul(want[x], premul(rgb[0])); }
+            BlendRow(row, W, premul(rgb[0]));
+            for (int x = 0; x < W; ++x) okColor = okColor && row[x] == want[x];
+
+            for (int x = 0; x < W; ++x) { row[x] = want[x] = dst[x]; BlendPremul(want[x], premul(rgb[x])); }
+            BlendRow(row, rgb, W, alpha);
+            for (int x = 0; x < W; ++x) okPixels = okPixels && row[x] == want[x];
+        }
+    }
+    Check(okColor, "blend row: one color matches per-pixel blending");
+    Check(okPixels, "blend row: many colors match per-pixel blending");
+}
+
+// Every frame must equal a full scale of the buffer, and every pixel that changed must be reported.
+static void TestScaledPresenter() {
+    for (const IRect& size : { IRect{ 0, 0, 100, 57 }, IRect{ 0, 0, 40, 30 }, IRect{ 0, 0, 17, 9 } }) {
+        const int srcW = 40, srcH = 30;
+        std::vector<uint32_t> src(static_cast<size_t>(srcW) * srcH, 0xFF000000u);
+        Buffer shown(size.right, size.bottom, 0), want(size.right, size.bottom, 0);
+        ScreenData data;
+        ScaledPresenter presenter;
+        bool same = true, reported = true;
+        uint32_t seed = 99;
+        for (int frame = 0; frame < 60; ++frame) {
+            for (int k = 0; k < frame % 4; ++k) {
+                seed = seed * 1664525u + 1013904223u;
+                src[(seed >> 8) % src.size()] = 0xFF000000u | seed;
+            }
+            const Buffer before = shown;
+            data.BeginFrameDamage();
+            presenter.Present(shown.AsFrame(), data, src.data(), srcW, srcH);
+            data.fullRedraw = false;
+            PresentScaledPixels(want.AsFrame(), 0, 0, size.right, size.bottom, src.data(), srcW, srcH);
+            same = same && shown.px == want.px;
+            for (int y = 0; y < size.bottom && !data.dirtyAll; ++y) {
+                for (int x = 0; x < size.right; ++x) {
+                    if (shown.At(x, y) == before.px[static_cast<size_t>(y) * size.right + x]) continue;
+                    bool inside = false;
+                    for (const IRect& r : data.dirtyRects) {
+                        inside = inside || (x >= r.left && x < r.right && y >= r.top && y < r.bottom);
+                    }
+                    reported = reported && inside;
+                }
+            }
+            if (frame % 4 == 0 && frame > 0) Check(!data.dirtyAll && data.dirtyRects.empty(), "scaled presenter: an unchanged buffer reports nothing");
+        }
+        Check(same, "scaled presenter: matches a full redraw");
+        Check(reported, "scaled presenter: reports every changed pixel");
+    }
+}
+
 static void TestOverlayDamage() {
     Buffer b(32, 16, 0xFFFFFFFFu);
     ScreenData data;
@@ -168,6 +240,8 @@ int main() {
     TestKeyOutBlackOutline();
     TestKeyOutBlackOutlineWide();
     TestBlendPremul();
+    TestBlendRow();
+    TestScaledPresenter();
     TestOverlayDamage();
     if (failures == 0) std::printf("overlay: all checks passed\n");
     return failures == 0 ? 0 : 1;

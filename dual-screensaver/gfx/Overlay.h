@@ -32,6 +32,12 @@ inline void BlendPremul(uint32_t& dst, uint32_t src) {
     dst = channel(24) | channel(16) | channel(8) | channel(0);
 }
 
+// BlendPremul of `col` over n pixels in a row.
+void BlendRow(uint32_t* dst, int n, uint32_t col);
+
+// Blends n opaque 0x00RRGGBB pixels over dst, each drawn with `alpha`.
+void BlendRow(uint32_t* dst, const uint32_t* rgb, int n, uint8_t alpha);
+
 // Blends `col` over the pixels of [x0, x1) x [y0, y1) inside the frame.
 void FillRectPremul(const Frame& f, int x0, int y0, int x1, int y1, uint32_t col);
 

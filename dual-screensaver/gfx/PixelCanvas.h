@@ -13,6 +13,22 @@ void ClearFrame(const Frame& f, const IRect& r);
 // Copies a top-down srcW x srcH 0xAARRGGBB buffer, nearest-neighbor scaled to dstW x dstH.
 void PresentScaledPixels(const Frame& f, int dstX, int dstY, int dstW, int dstH, const uint32_t* src, int srcW, int srcH);
 
+struct ScreenData;
+
+// Presents the same scaled buffer every frame, but copies and reports as damage only the rows
+// that changed since the last call. Register the saver with skipsClear so the host keeps the frame.
+class ScaledPresenter {
+public:
+    // Scales the srcW x srcH buffer over the whole frame, like PresentScaledPixels.
+    void Present(const Frame& f, ScreenData& data, const uint32_t* src, int srcW, int srcH);
+
+private:
+    std::vector<uint32_t> last;
+    int lastSrcW = 0;
+    int lastFrameW = 0;
+    int lastFrameH = 0;
+};
+
 // PresentPixels, then subtracts `amount` from each RGB channel of `pixels` (clamped at 0, alpha
 // set to 0xFF), in a single pass over the buffer. Trail renderers call it at the end of a frame.
 void PresentAndFadePixels(const Frame& f, int x, int y, uint32_t* pixels, int w, int h, uint8_t amount);

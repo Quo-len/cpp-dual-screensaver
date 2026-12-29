@@ -105,6 +105,7 @@ struct ArkanoidState {
     int virtualW = 0;
     int virtualH = 0;
     std::vector<uint32_t> fb;
+    ScaledPresenter presenter;
 
     // Game stats
     int score = 0;
@@ -960,7 +961,7 @@ void RenderArkanoid(const Frame& frame, ScreenData* data) {
     RenderArcadeFrame(s);
 
     // Fullscreen Pixel-Perfect Stretched Blit (Fills 100% of the screen, zero black bars)
-    PresentScaledPixels(frame, 0, 0, width, height, s.fb.data(), s.virtualW, s.virtualH);
+    s.presenter.Present(frame, *data, s.fb.data(), s.virtualW, s.virtualH);
 }
 
 // Register as Screensaver ID 35

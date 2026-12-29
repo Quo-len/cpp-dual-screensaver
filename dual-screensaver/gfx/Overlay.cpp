@@ -6,14 +6,58 @@
 #include <initializer_list>
 #include <vector>
 
+#if DS_HAVE_SSE2
+// (v * mul + 127) / 255 for each byte of v; `mul` holds one factor per 16-bit lane. Exact, see
+// GlyphAtlas::Draw.
+static inline __m128i ScaleBytes(__m128i v, __m128i mul) {
+    const __m128i zero = _mm_setzero_si128();
+    auto half = [&](__m128i v16) {
+        const __m128i u = _mm_add_epi16(_mm_mullo_epi16(v16, mul), _mm_set1_epi16(127));
+        return _mm_srli_epi16(_mm_add_epi16(_mm_add_epi16(u, _mm_set1_epi16(1)), _mm_srli_epi16(u, 8)), 8);
+    };
+    return _mm_packus_epi16(half(_mm_unpacklo_epi8(v, zero)), half(_mm_unpackhi_epi8(v, zero)));
+}
+#endif
+
+void BlendRow(uint32_t* dst, int n, uint32_t col) {
+    const uint32_t a = col >> 24;
+    if (a == 0) return;
+    int x = 0;
+#if DS_HAVE_SSE2
+    const __m128i src = _mm_set1_epi32(static_cast<int>(col));
+    const __m128i inv = _mm_set1_epi16(static_cast<short>(255 - a));
+    for (; x + 4 <= n; x += 4) {
+        __m128i* p = reinterpret_cast<__m128i*>(dst + x);
+        _mm_storeu_si128(p, _mm_adds_epu8(src, ScaleBytes(_mm_loadu_si128(p), inv)));
+    }
+#endif
+    for (; x < n; ++x) BlendPremul(dst[x], col);
+}
+
+void BlendRow(uint32_t* dst, const uint32_t* rgb, int n, uint8_t alpha) {
+    if (alpha == 0) return;
+    int x = 0;
+#if DS_HAVE_SSE2
+    const __m128i rgbMask = _mm_set1_epi32(0x00FFFFFF);
+    const __m128i alphaV = _mm_set1_epi32(static_cast<int>(static_cast<uint32_t>(alpha) << 24));
+    const __m128i mul = _mm_set1_epi16(alpha);
+    const __m128i inv = _mm_set1_epi16(static_cast<short>(255 - alpha));
+    for (; x + 4 <= n; x += 4) {
+        const __m128i c = _mm_and_si128(_mm_loadu_si128(reinterpret_cast<const __m128i*>(rgb + x)), rgbMask);
+        const __m128i src = _mm_or_si128(ScaleBytes(c, mul), alphaV);
+        __m128i* p = reinterpret_cast<__m128i*>(dst + x);
+        _mm_storeu_si128(p, _mm_adds_epu8(src, ScaleBytes(_mm_loadu_si128(p), inv)));
+    }
+#endif
+    for (; x < n; ++x) {
+        const uint32_t c = rgb[x];
+        BlendPremul(dst[x], PremulARGB(alpha, static_cast<uint8_t>(c >> 16), static_cast<uint8_t>(c >> 8), static_cast<uint8_t>(c)));
+    }
+}
+
 void FillRectPremul(const Frame& f, int x0, int y0, int x1, int y1, uint32_t col) {
     const IRect r = IntersectRects({ x0, y0, x1, y1 }, f.Bounds());
-    for (int y = r.top; y < r.bottom; ++y) {
-        uint32_t* row = f.Row(y);
-        for (int x = r.left; x < r.right; ++x) {
-            BlendPremul(row[x], col);
-        }
-    }
+    for (int y = r.top; y < r.bottom; ++y) BlendRow(f.Row(y) + r.left, r.right - r.left, col);
 }
 
 namespace {

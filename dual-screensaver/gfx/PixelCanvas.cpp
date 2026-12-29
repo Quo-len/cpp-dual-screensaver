@@ -1,4 +1,5 @@
 #include "PixelCanvas.h"
+#include "ScreenData.h"
 #include <algorithm>
 #include <cstring>
 #include "Simd.h"
@@ -35,16 +36,8 @@ void ClearFrame(const Frame& f, const IRect& r) {
     }
 }
 
-void PresentScaledPixels(const Frame& f, int dstX, int dstY, int dstW, int dstH, const uint32_t* src, int srcW, int srcH) {
-    if (!src || dstW <= 0 || dstH <= 0 || srcW <= 0 || srcH <= 0) return;
-    if (srcW == dstW && srcH == dstH) {
-        PresentPixels(f, dstX, dstY, src, srcW, srcH);
-        return;
-    }
-
-    uint32_t* dstBase = FrameBlock(f, dstX, dstY, dstW, dstH);
-    if (!dstBase) return;
-    const size_t stride = static_cast<size_t>(f.stride);
+// For every column of a row scaled from srcW to dstW, the source column it shows.
+static const int* ScaledColumns(int srcW, int dstW) {
     thread_local std::vector<int> xMap;
     thread_local int cachedSrcW = 0;
     thread_local int cachedDstW = 0;
@@ -56,33 +49,92 @@ void PresentScaledPixels(const Frame& f, int dstX, int dstY, int dstW, int dstH,
         cachedSrcW = srcW;
         cachedDstW = dstW;
     }
+    return xMap.data();
+}
 
+// Draws the part `r` of a srcW x srcH buffer scaled to dstW x dstH.
+static void ScaleBlock(uint32_t* dstBase, size_t stride, int dstW, int dstH, const uint32_t* src, int srcW, int srcH, const IRect& r) {
     int prevSy = -1;
     const uint32_t* prevDstRow = nullptr;
-    const int* xm = xMap.data();
+    const int* xm = ScaledColumns(srcW, dstW);
 
-    for (int dy = 0; dy < dstH; ++dy) {
+    for (int dy = r.top; dy < r.bottom; ++dy) {
         const int sy = static_cast<int>((static_cast<int64_t>(dy) * srcH) / dstH);
         uint32_t* dstRow = dstBase + static_cast<size_t>(dy) * stride;
         if (sy == prevSy) {
-            std::memcpy(dstRow, prevDstRow, static_cast<size_t>(dstW) * sizeof(uint32_t));
+            std::memcpy(dstRow + r.left, prevDstRow + r.left, static_cast<size_t>(r.right - r.left) * sizeof(uint32_t));
             continue;
         }
 
         const uint32_t* srcRow = src + static_cast<size_t>(sy) * srcW;
-        int x = 0;
-        for (; x + 4 <= dstW; x += 4) {
+        int x = r.left;
+        for (; x + 4 <= r.right; x += 4) {
             dstRow[x] = srcRow[xm[x]];
             dstRow[x + 1] = srcRow[xm[x + 1]];
             dstRow[x + 2] = srcRow[xm[x + 2]];
             dstRow[x + 3] = srcRow[xm[x + 3]];
         }
-        for (; x < dstW; ++x) {
+        for (; x < r.right; ++x) {
             dstRow[x] = srcRow[xm[x]];
         }
         prevSy = sy;
         prevDstRow = dstRow;
     }
+}
+
+void PresentScaledPixels(const Frame& f, int dstX, int dstY, int dstW, int dstH, const uint32_t* src, int srcW, int srcH) {
+    if (!src || dstW <= 0 || dstH <= 0 || srcW <= 0 || srcH <= 0) return;
+    if (srcW == dstW && srcH == dstH) {
+        PresentPixels(f, dstX, dstY, src, srcW, srcH);
+        return;
+    }
+
+    uint32_t* dstBase = FrameBlock(f, dstX, dstY, dstW, dstH);
+    if (!dstBase) return;
+    ScaleBlock(dstBase, static_cast<size_t>(f.stride), dstW, dstH, src, srcW, srcH, { 0, 0, dstW, dstH });
+}
+
+void ScaledPresenter::Present(const Frame& f, ScreenData& data, const uint32_t* src, int srcW, int srcH) {
+    if (!f.px || !src || f.width <= 0 || f.height <= 0 || srcW <= 0 || srcH <= 0) return;
+    const size_t count = static_cast<size_t>(srcW) * srcH;
+    if (data.fullRedraw || last.size() != count || lastSrcW != srcW || lastFrameW != f.width || lastFrameH != f.height) {
+        PresentScaledPixels(f, 0, 0, f.width, f.height, src, srcW, srcH);
+        last.assign(src, src + count);
+        lastSrcW = srcW;
+        lastFrameW = f.width;
+        lastFrameH = f.height;
+        return;
+    }
+
+    // First frame column or row that shows source column or row `s`.
+    auto firstShown = [](int s, int srcSize, int dstSize) {
+        return static_cast<int>((static_cast<int64_t>(s) * dstSize + srcSize - 1) / srcSize);
+    };
+    IRect band; // changed source pixels not drawn yet
+    auto flush = [&] {
+        if (band.Empty()) return;
+        const IRect r = { firstShown(band.left, srcW, f.width), firstShown(band.top, srcH, f.height),
+                          firstShown(band.right, srcW, f.width), firstShown(band.bottom, srcH, f.height) };
+        ScaleBlock(f.px, static_cast<size_t>(f.stride), f.width, f.height, src, srcW, srcH, r);
+        data.MarkDirty(r);
+        band = {};
+    };
+
+    // Changed rows this close together are drawn as one rectangle.
+    constexpr int MAX_GAP = 8;
+    data.MarkClean();
+    for (int y = 0; y < srcH; ++y) {
+        const uint32_t* now = src + static_cast<size_t>(y) * srcW;
+        uint32_t* old = last.data() + static_cast<size_t>(y) * srcW;
+        if (std::memcmp(now, old, static_cast<size_t>(srcW) * sizeof(uint32_t)) == 0) continue;
+        int x0 = 0, x1 = srcW;
+        while (now[x0] == old[x0]) ++x0;
+        while (now[x1 - 1] == old[x1 - 1]) --x1;
+        std::copy(now + x0, now + x1, old + x0);
+        if (!band.Empty() && y - band.bottom >= MAX_GAP) flush();
+        band = UnionRects(band, { x0, y, x1, y + 1 });
+    }
+    flush();
 }
 
 static inline uint32_t FadePixel(uint32_t c, uint32_t amount) {

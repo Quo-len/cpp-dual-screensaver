@@ -98,6 +98,7 @@ struct GraphState {
     int virtualW = 640;
     int virtualH = BASE_ARCADE_H;
     std::vector<uint32_t> fb;
+    ScaledPresenter presenter;
 
     std::mt19937 rng{ RandSeed() };
     std::array<Algorithm, 6> order{ BFS, DFS, TwoWay, Dijkstra, AStar, Kruskal };
@@ -829,7 +830,7 @@ void RenderGraph(const RenderContext& ctx) {
     RenderArcadeFrame(s, playhead, index, ctx.totalTime);
 
     // Fullscreen Pixel-Perfect Stretched Blit (Matching Sorting Algorithms)
-    PresentScaledPixels(ctx.frame, 0, 0, ctx.width, ctx.height, s.fb.data(), s.virtualW, s.virtualH);
+    s.presenter.Present(ctx.frame, *ctx.data, s.fb.data(), s.virtualW, s.virtualH);
 }
 
 } // namespace

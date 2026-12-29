@@ -9,7 +9,6 @@
 #include <cmath>
 #include <cstdint>
 #include <queue>
-#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -245,20 +244,43 @@ uint64_t PackBoard(const std::array<uint8_t, 36>& tiles, int count) {
     return code;
 }
 
+// Moves tile `val` at `cell` still needs, ignoring the other tiles.
+int TileDistance(int val, int cell, int n) {
+    return std::abs(cell / n - val / n) + std::abs(cell % n - val % n);
+}
+
 int ManhattanHeuristic(const std::array<uint8_t, 36>& tiles, int n) {
-    const int emptyVal = n * n - 1;
     int dist = 0;
     for (int i = 0; i < n * n; ++i) {
-        const int val = tiles[i];
-        if (val == emptyVal) continue;
-        const int curR = i / n;
-        const int curC = i % n;
-        const int dstR = val / n;
-        const int dstC = val % n;
-        dist += std::abs(curR - dstR) + std::abs(curC - dstC);
+        if (tiles[i] != n * n - 1) dist += TileDistance(tiles[i], i, n);
     }
     return dist;
 }
+
+// The boards the solver has reached, keyed by PackBoard code. A flat table, because the search
+// runs inside one frame.
+class VisitedBoards {
+public:
+    struct Entry {
+        uint64_t code = UNUSED;
+        uint64_t parent = 0;
+        int g = 0;
+        uint8_t move = 0;
+    };
+
+    // The entry of `code`, or the unused one where it belongs.
+    Entry& At(uint64_t code) {
+        size_t i = static_cast<size_t>((code * 0x9E3779B97F4A7C15ull) >> (64 - BITS));
+        while (entries[i].code != code && entries[i].code != UNUSED) i = (i + 1) & (entries.size() - 1);
+        return entries[i];
+    }
+
+    static constexpr uint64_t UNUSED = ~0ull; // no board has the same tile in every cell
+
+private:
+    static constexpr int BITS = 15;
+    std::vector<Entry> entries = std::vector<Entry>(size_t{ 1 } << BITS);
+};
 
 void BuildSolveMoves(PuzzleBoard& b) {
     b.solveMoves.clear();
@@ -276,6 +298,7 @@ void BuildSolveMoves(PuzzleBoard& b) {
         struct Node {
             int f = 0;
             int g = 0;
+            int h = 0;
             uint64_t code = 0;
             uint8_t emptyPos = 0;
         };
@@ -284,17 +307,14 @@ void BuildSolveMoves(PuzzleBoard& b) {
         };
 
         const int weightNum = (n == 3) ? 10 : 18;
-        constexpr int MAX_EXPANDED = 4500;
+        constexpr int MAX_EXPANDED = 4500; // each reaches at most 4 boards, so VisitedBoards never fills up
 
         std::priority_queue<Node, std::vector<Node>, Cmp> pq;
-        std::unordered_map<uint64_t, int> bestG;
-        std::unordered_map<uint64_t, std::pair<uint64_t, uint8_t>> parent;
-        bestG.reserve(MAX_EXPANDED * 2);
-        parent.reserve(MAX_EXPANDED * 2);
+        VisitedBoards visited;
 
         const int h0 = ManhattanHeuristic(b.tiles, n);
-        pq.push({ (h0 * weightNum) / 10, 0, startCode, static_cast<uint8_t>(b.emptySlot) });
-        bestG[startCode] = 0;
+        pq.push({ (h0 * weightNum) / 10, 0, h0, startCode, static_cast<uint8_t>(b.emptySlot) });
+        visited.At(startCode).code = startCode;
 
         int expanded = 0;
         bool solved = false;
@@ -308,14 +328,8 @@ void BuildSolveMoves(PuzzleBoard& b) {
                 solved = true;
                 break;
             }
-            auto itG = bestG.find(cur.code);
-            if (itG != bestG.end() && cur.g > itG->second) continue;
+            if (cur.g > visited.At(cur.code).g) continue;
             ++expanded;
-
-            std::array<uint8_t, 36> state{};
-            for (int i = 0; i < count; ++i) {
-                state[i] = static_cast<uint8_t>((cur.code >> (i * 4)) & 0xFu);
-            }
 
             const int er = cur.emptyPos / n;
             const int ec = cur.emptyPos % n;
@@ -325,17 +339,17 @@ void BuildSolveMoves(PuzzleBoard& b) {
                 if (nr < 0 || nr >= n || nc < 0 || nc >= n) continue;
                 const int nextPos = nr * n + nc;
 
-                std::array<uint8_t, 36> nxt = state;
-                std::swap(nxt[cur.emptyPos], nxt[nextPos]);
-                const uint64_t nxtCode = PackBoard(nxt, count);
+                const uint64_t tile = (cur.code >> (nextPos * 4)) & 0xFu;
+                const uint64_t swapBits = tile ^ static_cast<uint64_t>(emptyVal);
+                const uint64_t nxtCode = cur.code ^ (swapBits << (nextPos * 4)) ^ (swapBits << (cur.emptyPos * 4));
                 const int ng = cur.g + 1;
 
-                auto it = bestG.find(nxtCode);
-                if (it == bestG.end() || ng < it->second) {
-                    bestG[nxtCode] = ng;
-                    parent[nxtCode] = { cur.code, static_cast<uint8_t>(nextPos) };
-                    const int h = ManhattanHeuristic(nxt, n);
-                    pq.push({ ng + (h * weightNum) / 10, ng, nxtCode, static_cast<uint8_t>(nextPos) });
+                VisitedBoards::Entry& entry = visited.At(nxtCode);
+                if (entry.code == VisitedBoards::UNUSED || ng < entry.g) {
+                    entry = { nxtCode, cur.code, ng, static_cast<uint8_t>(nextPos) };
+                    const int val = static_cast<int>(tile);
+                    const int h = cur.h - TileDistance(val, nextPos, n) + TileDistance(val, cur.emptyPos, n);
+                    pq.push({ ng + (h * weightNum) / 10, ng, h, nxtCode, static_cast<uint8_t>(nextPos) });
                 }
             }
         }
@@ -343,10 +357,9 @@ void BuildSolveMoves(PuzzleBoard& b) {
         if (solved) {
             uint64_t cur = goalCode;
             while (cur != startCode) {
-                auto it = parent.find(cur);
-                if (it == parent.end()) break;
-                b.solveMoves.push_back(it->second.second);
-                cur = it->second.first;
+                const VisitedBoards::Entry& entry = visited.At(cur);
+                b.solveMoves.push_back(entry.move);
+                cur = entry.parent;
             }
             std::reverse(b.solveMoves.begin(), b.solveMoves.end());
             return;
@@ -812,12 +825,7 @@ void DrawTilePixels(const Frame& f, const PuzzleBoard& b, const IRect& clip,
                 if (tileAlpha == 255) {
                     dstRow[x] = 0xFF000000u | (rgb & 0x00FFFFFFu);
                 } else {
-                    const uint32_t premul = PremulARGB(
-                        static_cast<uint8_t>(tileAlpha),
-                        static_cast<uint8_t>((rgb >> 16) & 0xFFu),
-                        static_cast<uint8_t>((rgb >> 8) & 0xFFu),
-                        static_cast<uint8_t>(rgb & 0xFFu));
-                    BlendPremul(dstRow[x], premul);
+                    BlendRow(dstRow + x, &rgb, 1, static_cast<uint8_t>(tileAlpha));
                 }
             }
         }
@@ -831,23 +839,27 @@ void DrawTilePixels(const Frame& f, const PuzzleBoard& b, const IRect& clip,
 
 void DrawEmptySlotBg(const Frame& f, const IRect& area, int gapAlpha) {
     if (area.Empty() || gapAlpha <= 0 || g_FifteenGapStyle == FIFTEEN_GAP_TRANSPARENT) return;
+    const uint8_t a = static_cast<uint8_t>(gapAlpha);
+    if (g_FifteenGapStyle != FIFTEEN_GAP_LCD) {
+        FillRectPremul(f, area.left, area.top, area.right, area.bottom, PremulARGB(a, 10, 12, 18));
+        return;
+    }
+    const uint32_t stripes[3] = { PremulARGB(a, 16, 7, 10), PremulARGB(a, 6, 17, 10), PremulARGB(a, 6, 7, 22) };
     for (int y = area.top; y < area.bottom; ++y) {
         uint32_t* row = f.Row(y);
-        if (g_FifteenGapStyle == FIFTEEN_GAP_LCD) {
-            for (int x = area.left; x < area.right; ++x) {
-                const int sub = x % 3;
-                const uint8_t r = (sub == 0) ? 16 : 6;
-                const uint8_t g = (sub == 1) ? 17 : 7;
-                const uint8_t bl = (sub == 2) ? 22 : 10;
-                BlendPremul(row[x], PremulARGB(static_cast<uint8_t>(gapAlpha), r, g, bl));
-            }
-        } else {
-            const uint32_t col = PremulARGB(static_cast<uint8_t>(gapAlpha), 10, 12, 18);
-            for (int x = area.left; x < area.right; ++x) {
-                BlendPremul(row[x], col);
-            }
-        }
+        for (int x = area.left; x < area.right; ++x) BlendPremul(row[x], stripes[x % 3]);
     }
+}
+
+// The 1 px border of a cell, all that shows of the background around an opaque tile.
+void DrawSeamBg(const Frame& f, const IRect& cell, const IRect& clip, int gapAlpha) {
+    const IRect sides[4] = {
+        { cell.left, cell.top, cell.right, cell.top + 1 },
+        { cell.left, cell.bottom - 1, cell.right, cell.bottom },
+        { cell.left, cell.top + 1, cell.left + 1, cell.bottom - 1 },
+        { cell.right - 1, cell.top + 1, cell.right, cell.bottom - 1 }
+    };
+    for (const IRect& side : sides) DrawEmptySlotBg(f, IntersectRects(side, clip), gapAlpha);
 }
 
 void DrawBoardClipped(const Frame& f, const PuzzleBoard& b, const IRect& clip, bool hasLiveDesktop) {
@@ -879,12 +891,15 @@ void DrawBoardClipped(const Frame& f, const PuzzleBoard& b, const IRect& clip, b
         const uint32_t bezelCol = PremulARGB(static_cast<uint8_t>(bezelA), 70, 82, 108);
         const uint32_t shadowCol = PremulARGB(static_cast<uint8_t>(shadowA), 6, 8, 14);
 
+        const IRect bezel = { b.rect.left - 1, b.rect.top - 1, b.rect.right + 1, b.rect.bottom + 1 };
         for (int y = outerHit.top; y < outerHit.bottom; ++y) {
             uint32_t* row = f.Row(y);
+            const bool besideBoard = y >= b.rect.top && y < b.rect.bottom;
+            const bool inBezel = y >= bezel.top && y < bezel.bottom;
             for (int x = outerHit.left; x < outerHit.right; ++x) {
-                if (x >= b.rect.left && x < b.rect.right && y >= b.rect.top && y < b.rect.bottom) continue;
-                const bool isBorder = (x >= b.rect.left - 1 && x <= b.rect.right && y >= b.rect.top - 1 && y <= b.rect.bottom);
-                BlendPremul(row[x], isBorder ? bezelCol : shadowCol);
+                if (besideBoard && x >= b.rect.left && x < b.rect.right) x = b.rect.right;
+                if (x >= outerHit.right) break;
+                BlendPremul(row[x], inBezel && x >= bezel.left && x < bezel.right ? bezelCol : shadowCol);
             }
         }
     }
@@ -906,8 +921,13 @@ void DrawBoardClipped(const Frame& f, const PuzzleBoard& b, const IRect& clip, b
     }
 
     // 2. Interior background (recessed empty slot + 1 px dark tile seams)
-    const IRect innerHit = IntersectRects(b.rect, clip);
-    DrawEmptySlotBg(f, innerHit, (232 * uiAlpha) / 255);
+    const int gapAlpha = (232 * uiAlpha) / 255;
+    for (int cell = 0; cell < count; ++cell) {
+        const IRect tr = TileRect(b, cell);
+        const bool uncovered = b.tiles[cell] == emptyVal || (b.sliding && cell == b.slideFrom);
+        if (uncovered) DrawEmptySlotBg(f, IntersectRects(tr, clip), gapAlpha);
+        else DrawSeamBg(f, tr, clip, gapAlpha);
+    }
 
     // 3. Stationary tiles
     for (int cell = 0; cell < count; ++cell) {

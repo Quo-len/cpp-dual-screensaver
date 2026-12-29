@@ -1,10 +1,10 @@
 #include "Clock.h"
 #include <atomic>
+#include <chrono>
 
 #ifdef _WIN32
 #include <windows.h>
 #else
-#include <chrono>
 #include <ctime>
 #endif
 
@@ -15,12 +15,9 @@ std::atomic<uint64_t> g_testNow{ 0 };
 
 uint64_t NowMs() {
     if (g_testClock.load(std::memory_order_relaxed)) return g_testNow.load(std::memory_order_relaxed);
-#ifdef _WIN32
-    return GetTickCount64();
-#else
+    // GetTickCount64 only advances every 10-16 ms, which gives savers uneven time steps.
     using namespace std::chrono;
     return static_cast<uint64_t>(duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());
-#endif
 }
 
 LocalTime NowLocal() {
