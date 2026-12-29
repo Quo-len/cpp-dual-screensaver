@@ -2,6 +2,8 @@
 #include "ScreenData.h"
 #include "PixelCanvas.h"
 #include "Random.h"
+#include "Simd.h"
+#include <bit>
 
 // States
 static const unsigned char BB_OFF    = 0;
@@ -50,7 +52,42 @@ void RenderBriansBrain(const Frame& frame, ScreenData* data) {
     for (int y = 1; y <= rows; y++) {
         int idx = y * stride + 1;
         uint32_t* pxRow = px + (y - 1) * cols;
-        for (int x = 0; x < cols; x++, idx++) {
+        int x = 0;
+#if DS_HAVE_SSE2
+        // 16 cells at a time, by the same rules as the loop below.
+        const __m128i fire = _mm_set1_epi8(BB_FIRE);
+        const __m128i dying = _mm_set1_epi8(BB_DYING);
+        const __m128i colOff = _mm_set1_epi32(static_cast<int>(COL_OFF));
+        const __m128i colDying = _mm_set1_epi32(static_cast<int>(COL_DYING));
+        auto isFire = [&](int i) {
+            return _mm_cmpeq_epi8(_mm_loadu_si128(reinterpret_cast<const __m128i*>(g + i)), fire);
+        };
+        for (; x + 16 <= cols; x += 16, idx += 16) {
+            const __m128i st = _mm_loadu_si128(reinterpret_cast<const __m128i*>(g + idx));
+            __m128i cnt = _mm_setzero_si128(); // minus the number of firing neighbors
+            for (int row = idx - stride; row <= idx + stride; row += stride) {
+                cnt = _mm_add_epi8(cnt, _mm_add_epi8(isFire(row - 1), isFire(row + 1)));
+                if (row != idx) cnt = _mm_add_epi8(cnt, isFire(row));
+            }
+            const __m128i dies = _mm_cmpeq_epi8(st, fire);
+            const __m128i born = _mm_and_si128(_mm_cmpeq_epi8(st, _mm_setzero_si128()), _mm_cmpeq_epi8(cnt, _mm_set1_epi8(-2)));
+            aliveCount += std::popcount(static_cast<unsigned>(_mm_movemask_epi8(born)));
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(next + idx),
+                             _mm_or_si128(_mm_and_si128(dies, dying), _mm_and_si128(born, fire)));
+
+            const __m128i bornHalf[2] = { _mm_unpacklo_epi8(born, born), _mm_unpackhi_epi8(born, born) };
+            const __m128i diesHalf[2] = { _mm_unpacklo_epi8(dies, dies), _mm_unpackhi_epi8(dies, dies) };
+            for (int h = 0; h < 2; ++h) {
+                auto store = [&](int at, __m128i bornMask, __m128i diesMask) {
+                    _mm_storeu_si128(reinterpret_cast<__m128i*>(pxRow + x + at),
+                                     _mm_or_si128(colOff, _mm_or_si128(bornMask, _mm_and_si128(diesMask, colDying))));
+                };
+                store(h * 8, _mm_unpacklo_epi16(bornHalf[h], bornHalf[h]), _mm_unpacklo_epi16(diesHalf[h], diesHalf[h]));
+                store(h * 8 + 4, _mm_unpackhi_epi16(bornHalf[h], bornHalf[h]), _mm_unpackhi_epi16(diesHalf[h], diesHalf[h]));
+            }
+        }
+#endif
+        for (; x < cols; x++, idx++) {
             const unsigned char st = g[idx];
             unsigned char ns;
             uint32_t col;

@@ -2,7 +2,6 @@
 #include <algorithm>
 #include <cstdint>
 #include "ScreenData.h"
-#include "PixelCanvas.h"
 #include "../settings/ClockSettings.h"
 #include "../settings/MazeSettings.h"
 #include <vector>
@@ -29,6 +28,8 @@ struct MazeStateLegacy {
     std::vector<int> solveStack;
     uint32_t lastUpdate = 0;
     int waitTimer = 0;
+    int cellSize = 0;
+    int head = -1; // cell drawn white in the last frame
 };
 
 void RenderMazeLegacy(const Frame& frame, ScreenData* data) {
@@ -46,16 +47,12 @@ void RenderMazeLegacy(const Frame& frame, ScreenData* data) {
     if (mCols <= 2) mCols = 3;
     if (mRows <= 2) mRows = 3;
 
-    // 1. Manage Pixel Buffer Size
-    if (data->pixels.size() != static_cast<size_t>(width) * height) {
-        data->pixels.assign(width * height, 0x00000000);
-    }
-    else {
-        // Fast-clear screen to black
-        memset(data->pixels.data(), 0, width * height * sizeof(uint32_t));
-    }
+    bool redrawAll = data->fullRedraw || state.cellSize != cellSize;
+    state.cellSize = cellSize;
 
+    // 1. Start a New Maze
     if (state.cols != mCols || state.rows != mRows || state.grid.empty() || state.state == 0) {
+        redrawAll = true;
         state.cols = mCols;
         state.rows = mRows;
 
@@ -79,6 +76,19 @@ void RenderMazeLegacy(const Frame& frame, ScreenData* data) {
     uint32_t now = (uint32_t)NowMs();
     int stepsPerFrame = (std::max)(1, (int)(state.state == 1 ? g_MazeBuildSpeed : g_MazeSolveSpeed));
 
+    // Cells changed in this frame. Each step moves to a neighbor, so they form one small area.
+    IRect changed = { state.cols, state.rows, 0, 0 };
+    auto MarkCell = [&](int i) {
+        if (i < 0) return;
+        const int cx = i % state.cols;
+        const int cy = i / state.cols;
+        changed.left = (std::min)(changed.left, cx);
+        changed.top = (std::min)(changed.top, cy);
+        changed.right = (std::max)(changed.right, cx + 1);
+        changed.bottom = (std::max)(changed.bottom, cy + 1);
+    };
+    const int stateBefore = state.state;
+
     // 2. Original Maze Generation Logic (Unchanged)
     if (now - state.lastUpdate > 16) {
         state.lastUpdate = now;
@@ -86,6 +96,7 @@ void RenderMazeLegacy(const Frame& frame, ScreenData* data) {
         if (state.state == 1) {
             for (int step = 0; step < stepsPerFrame * 5 && !state.stack.empty(); ++step) {
                 int current = state.stack.back();
+                MarkCell(current);
                 int cx = current % state.cols;
                 int cy = current / state.cols;
 
@@ -107,6 +118,7 @@ void RenderMazeLegacy(const Frame& frame, ScreenData* data) {
 
                     state.grid[next].visited = true;
                     state.stack.push_back(next);
+                    MarkCell(next);
                 }
                 else {
                     state.stack.pop_back();
@@ -122,6 +134,7 @@ void RenderMazeLegacy(const Frame& frame, ScreenData* data) {
         else if (state.state == 2) {
             for (int step = 0; step < stepsPerFrame && !state.solveStack.empty(); ++step) {
                 int current = state.solveStack.back();
+                MarkCell(current);
 
                 if (current == state.end) {
                     state.state = 3;
@@ -140,6 +153,7 @@ void RenderMazeLegacy(const Frame& frame, ScreenData* data) {
                     state.grid[next].solveVisited = true;
                     state.grid[next].inPath = true;
                     state.solveStack.push_back(next);
+                    MarkCell(next);
                 }
                 else {
                     state.grid[current].inPath = false;
@@ -154,11 +168,27 @@ void RenderMazeLegacy(const Frame& frame, ScreenData* data) {
         }
     }
 
+    int head = -1;
+    if (state.state == 1 && !state.stack.empty()) head = state.stack.back();
+    else if (state.state == 2 && !state.solveStack.empty()) head = state.solveStack.back();
+    if (head != state.head) {
+        MarkCell(state.head);
+        MarkCell(head);
+        state.head = head;
+    }
+
     int offsetX = (width - (state.cols * cellSize)) / 2;
     int offsetY = (height - (state.rows * cellSize)) / 2;
 
+    if (redrawAll || state.state != stateBefore) {
+        changed = { 0, 0, state.cols, state.rows };
+    } else {
+        data->MarkClean();
+        data->MarkDirty({ offsetX + changed.left * cellSize, offsetY + changed.top * cellSize,
+                          offsetX + changed.right * cellSize, offsetY + changed.bottom * cellSize });
+    }
+
     // 3. Fast Pixel Writing Helper
-    uint32_t* pxArr = data->pixels.data();
     auto FillRectPx = [&](int rx, int ry, int rw, int rh, uint32_t color) {
         int startX = (std::max)(0, rx);
         int startY = (std::max)(0, ry);
@@ -167,14 +197,12 @@ void RenderMazeLegacy(const Frame& frame, ScreenData* data) {
         if (startX >= endX || startY >= endY) return;
 
         for (int y = startY; y < endY; ++y) {
-            int rowOffset = y * width;
-            for (int x = startX; x < endX; ++x) {
-                pxArr[rowOffset + x] = color;
-            }
+            std::fill(frame.Row(y) + startX, frame.Row(y) + endX, color);
         }
     };
 
     // Define colors directly as BGRA 32-bit integers
+    const uint32_t COLOR_BACK = 0xFF000000;
     const uint32_t COLOR_PATH = 0xFFFF0000; // Red
     const uint32_t COLOR_SOLVE = 0xFF963232; // Purple-ish
     const uint32_t COLOR_WALL = 0xFF00FF00; // Green
@@ -182,12 +210,14 @@ void RenderMazeLegacy(const Frame& frame, ScreenData* data) {
     const uint32_t COLOR_END = 0xFF00FFFF; // Cyan
     const uint32_t COLOR_HEAD = 0xFFFFFFFF; // White
 
-    // 4. Draw Maze entirely into RAM
-    for (int cy = 0; cy < state.rows; cy++) {
-        for (int cx = 0; cx < state.cols; cx++) {
+    // 4. Draw the changed cells; nothing is drawn outside a cell's own square
+    if (redrawAll) FillRectPx(0, 0, width, height, COLOR_BACK);
+    for (int cy = changed.top; cy < changed.bottom; cy++) {
+        for (int cx = changed.left; cx < changed.right; cx++) {
             int i = cy * state.cols + cx;
             int px = offsetX + cx * cellSize;
             int py = offsetY + cy * cellSize;
+            FillRectPx(px, py, cellSize, cellSize, COLOR_BACK);
 
             if (state.grid[i].inPath) {
                 FillRectPx(px + cellSize / 4, py + cellSize / 4, cellSize - (cellSize / 4) * 2, cellSize - (cellSize / 4) * 2, COLOR_PATH);
@@ -215,21 +245,11 @@ void RenderMazeLegacy(const Frame& frame, ScreenData* data) {
         FillRectPx(ex + 2, ey + 2, cellSize - 4, cellSize - 4, COLOR_END);
     }
 
-    if (state.state == 1 && !state.stack.empty()) {
-        int current = state.stack.back();
-        int cx = current % state.cols;
-        int cy = current / state.cols;
+    if (head >= 0) {
+        int cx = head % state.cols;
+        int cy = head / state.cols;
         FillRectPx(offsetX + cx * cellSize + 2, offsetY + cy * cellSize + 2, cellSize - 4, cellSize - 4, COLOR_HEAD);
     }
-    else if (state.state == 2 && !state.solveStack.empty()) {
-        int current = state.solveStack.back();
-        int cx = current % state.cols;
-        int cy = current / state.cols;
-        FillRectPx(offsetX + cx * cellSize + 2, offsetY + cy * cellSize + 2, cellSize - 4, cellSize - 4, COLOR_HEAD);
-    }
-
-    // 5. Blast the final image to the screen in a single command
-    PresentPixels(frame, 0, 0, data->pixels.data(), width, height);
 }
 
 } // namespace MazeLegacy

@@ -36,9 +36,16 @@ void RenderMemoryDump(const Frame& frame, ScreenData* data) {
         state.lastHeight = height;
     }
 
+    bool changed = data->fullRedraw;
     if (++state.scrollDelay > 1) {
+        changed = true;
         state.baseAddress += 16;
         state.scrollDelay = 0;
+    }
+
+    if (!changed) {
+        data->MarkClean();
+        return;
     }
 
     int cWidth = state.cWidth;
@@ -55,6 +62,7 @@ void RenderMemoryDump(const Frame& frame, ScreenData* data) {
     uint64_t currentAddr = state.baseAddress;
 
     state.canvas.Begin(frame, 0, 0, width, height);
+    state.canvas.Clear(0x000000);
 
     for (int i = 0; i < lines; i++) {
         int yPos = (lines > 1) ? (i * (height - cHeight) / (lines - 1)) : 0;
@@ -90,5 +98,6 @@ REGISTER_SCREENSAVER(
     "memory",
     { "memory", "hex", "dump" },
     WRAP_FRAME(RenderMemoryDump),
-    {}
+    {},
+    true
 );
