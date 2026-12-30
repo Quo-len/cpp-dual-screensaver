@@ -3,6 +3,7 @@
 #include "Settings.h"
 #include "ScreensaverRegistry.h"
 #include "Clock.h"
+#include "settings/BloodSettings.h"
 #include <dwmapi.h>
 #include <algorithm>
 #include <chrono>
@@ -22,6 +23,7 @@ bool s_reconcileRequested = false;
 bool s_removingWindows = false;
 constexpr int WALKERS_ID = 46;
 constexpr int MELT_ID = 48;
+constexpr int BLOOD_ID = 51;
 constexpr int SNOW_ID = 49;
 constexpr int FIFTEEN_ID = 50;
 
@@ -175,37 +177,37 @@ void CaptureDesktopObstacles(const RECT& rect, int& outW, int& outH, std::vector
 	}
 }
 
+// Whether `hwnd` is an open window of another program, and where it is on the screen.
+bool OpenWindowRect(HWND hwnd, RECT& out)
+{
+	if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) return false;
+	const LONG exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
+	if (exStyle & WS_EX_TOOLWINDOW) return false;
+	DWORD pid = 0;
+	GetWindowThreadProcessId(hwnd, &pid);
+	if (pid == GetCurrentProcessId()) return false;
+
+	DWORD cloaked = 0;
+	if (SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked != 0) return false;
+
+	return SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &out, sizeof(out))) || GetWindowRect(hwnd, &out);
+}
+
 // Visible, unobstructed top edges of open windows on `rect` in Z-order, so walkers can stand
 // on real titlebars and drop onto lower windows. Skips this program's own windows.
 std::vector<DesktopPlatform> CaptureWindowPlatforms(const RECT& rect)
 {
 	struct EnumCtx {
 		RECT monRect;
-		DWORD ownPid;
 		std::vector<IRect> occluders;
 		std::vector<DesktopPlatform> platforms;
 	} ctx;
 	ctx.monRect = rect;
-	ctx.ownPid = GetCurrentProcessId();
 
 	EnumWindows([](HWND hwnd, LPARAM lp) -> BOOL {
 		auto* c = reinterpret_cast<EnumCtx*>(lp);
-		if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) return TRUE;
-		const LONG exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
-		if (exStyle & WS_EX_TOOLWINDOW) return TRUE;
-		DWORD pid = 0;
-		GetWindowThreadProcessId(hwnd, &pid);
-		if (pid == c->ownPid) return TRUE;
-
-		DWORD cloaked = 0;
-		if (SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked != 0) {
-			return TRUE;
-		}
-
 		RECT wr = {};
-		if (FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &wr, sizeof(wr)))) {
-			if (!GetWindowRect(hwnd, &wr)) return TRUE;
-		}
+		if (!OpenWindowRect(hwnd, wr)) return TRUE;
 
 		const int monW = c->monRect.right - c->monRect.left;
 		const int monH = c->monRect.bottom - c->monRect.top;
@@ -262,6 +264,29 @@ std::vector<DesktopPlatform> CaptureWindowPlatforms(const RECT& rect)
 	}, reinterpret_cast<LPARAM>(&ctx));
 
 	return std::move(ctx.platforms);
+}
+
+// The open windows on `rect`, in its own pixels. Skips see-through layers that let clicks pass,
+// such as the overlays of graphics drivers, which can cover the whole screen.
+std::vector<IRect> CaptureWindowRects(const RECT& rect)
+{
+	struct EnumCtx {
+		RECT monRect;
+		std::vector<IRect> windows;
+	} ctx = { rect, {} };
+
+	EnumWindows([](HWND hwnd, LPARAM lp) -> BOOL {
+		auto* c = reinterpret_cast<EnumCtx*>(lp);
+		RECT wr = {};
+		RECT part = {};
+		if ((GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_TRANSPARENT) || !OpenWindowRect(hwnd, wr)) return TRUE;
+		if (!IntersectRect(&part, &wr, &c->monRect)) return TRUE;
+		OffsetRect(&part, -c->monRect.left, -c->monRect.top);
+		c->windows.push_back(ToIRect(part));
+		return TRUE;
+	}, reinterpret_cast<LPARAM>(&ctx));
+
+	return std::move(ctx.windows);
 }
 
 // A point-sampled copy of part of the screen in a DIB section the scan reads directly.
@@ -508,6 +533,11 @@ bool WantsPlatforms(const HostScreen* data)
 	return UsesDesktopSurface(def);
 }
 
+bool WantsWindowRects(const HostScreen* data)
+{
+	return data && !data->isPreview && g_BloodAvoidWindows && (data->isPrimary ? g_ModePrimary : g_ModeSecondary) == BLOOD_ID;
+}
+
 // Window moves, resizes, opens, closes, minimizes and the taskbar showing or hiding arrive as
 // WinEvents; screen content (scrolling, video) has none, so it is rescanned on a timer. The
 // screen copies wait on the compositor for tens of milliseconds, so scans run off the frame
@@ -557,7 +587,8 @@ void StartDesktopWatch()
 {
 	if (s_watch.hooks[0] || s_watch.hooks[1]) return;
 	const bool needed = std::any_of(s_windows.begin(), s_windows.end(), [](HWND hwnd) {
-		return WantsPlatforms(reinterpret_cast<HostScreen*>(GetWindowLongPtr(hwnd, GWLP_USERDATA)));
+		const auto* data = reinterpret_cast<HostScreen*>(GetWindowLongPtr(hwnd, GWLP_USERDATA));
+		return WantsPlatforms(data) || WantsWindowRects(data);
 	});
 	if (!needed) return;
 	constexpr DWORD flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
@@ -592,6 +623,7 @@ void OpenWindow(const RECT& rect, bool isPrimary)
 			data->desktopObstacles = std::move(obstacles);
 			data->desktopPlatforms = std::move(platforms);
 			data->desktopWalls = std::move(walls);
+			if (WantsWindowRects(data)) data->desktopWindows = CaptureWindowRects(rect);
 			data->canCopyDesktop = def && (def->id == WALKERS_ID || def->id == MELT_ID || def->id == FIFTEEN_ID) && def->IsTransparent();
 			// The first scan is trusted: nothing has moved yet.
 			data->contentLedges = { lines.ledges, lines.ledges };
@@ -705,6 +737,17 @@ void RefreshDesktopPlatforms()
 			++data->desktopPlatformsVersion;
 		}
 	};
+	auto publishWindows = [](HWND hwnd, HostScreen* data) {
+		RECT rect;
+		if (!GetWindowRect(hwnd, &rect)) return;
+		std::vector<IRect> windows = CaptureWindowRects(rect);
+		const int workBottom = VisibleTaskbarTop(rect);
+		if (windows != data->desktopWindows || workBottom != data->workBottom) {
+			data->desktopWindows = std::move(windows);
+			data->workBottom = workBottom;
+			++data->desktopPlatformsVersion;
+		}
+	};
 	auto walkersScreen = [](HWND hwnd) {
 		auto* data = reinterpret_cast<HostScreen*>(GetWindowLongPtr(hwnd, GWLP_USERDATA));
 		return WantsPlatforms(data) ? data : nullptr;
@@ -770,19 +813,23 @@ void RefreshDesktopPlatforms()
 			job.hwnd = hwnd;
 			if (walkersScreen(hwnd) && GetWindowRect(hwnd, &job.rect)) jobs.push_back(std::move(job));
 		}
-		hideFromCapture(true);
 		s_watch.scanAfterMove = settled;
 		s_watch.settleScan = false;
 		s_watch.lastScanMs = now;
-		s_watch.scan = std::async(std::launch::async, [jobs = std::move(jobs)]() mutable {
-			for (ContentScan& job : jobs) job.lines = ScanContent(job.rect);
-			return std::move(jobs);
-		});
+		if (!jobs.empty()) {
+			hideFromCapture(true);
+			s_watch.scan = std::async(std::launch::async, [jobs = std::move(jobs)]() mutable {
+				for (ContentScan& job : jobs) job.lines = ScanContent(job.rect);
+				return std::move(jobs);
+			});
+		}
 	}
 
 	if (s_watch.windowsChanged && now - s_watch.lastWindowsMs >= WINDOWS_REFRESH_MS && !published) {
 		for (HWND hwnd : s_windows) {
 			if (HostScreen* data = walkersScreen(hwnd)) publish(hwnd, data);
+			auto* screen = reinterpret_cast<HostScreen*>(GetWindowLongPtr(hwnd, GWLP_USERDATA));
+			if (WantsWindowRects(screen)) publishWindows(hwnd, screen);
 		}
 		s_watch.windowsChanged = false;
 		s_watch.lastWindowsMs = now;

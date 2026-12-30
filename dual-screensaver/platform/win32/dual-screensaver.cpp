@@ -9,7 +9,10 @@
 #include "Random.h"
 #include <cwchar>
 #include <ctime>
+#include <fstream>
 #include <initializer_list>
+#include <sstream>
+#include <vector>
 #include <shellapi.h>
 #pragma comment(lib, "shell32.lib")
 
@@ -42,21 +45,42 @@ int RunGoldenFromArgs()
 	return RunGolden(file, update);
 }
 
+// --benchmark [4k] [visual] [transparent] [savers]: words that are none of the options name the
+// savers to run, separated by spaces or commas; without any, all run.
 int RunBenchmarkFromArgs(const wchar_t* cmdLine)
 {
+	const std::initializer_list<const wchar_t*> size4K = { L"4k", L"4K", L"2160", L"3840" };
+	const std::initializer_list<const wchar_t*> size720 = { L"720" };
+	const std::initializer_list<const wchar_t*> show = { L"visual", L"show", L"gui", L"window" };
+	const std::initializer_list<const wchar_t*> keying = { L"transparent" };
+
+	std::vector<int> modes;
+	std::wistringstream words(cmdLine);
+	std::wstring word;
+	while (words >> word) {
+		if (word[0] == L'-' || word[0] == L'/' || HasArg(word.c_str(), { L"1080" })) continue;
+		if (HasArg(word.c_str(), size4K) || HasArg(word.c_str(), size720) || HasArg(word.c_str(), show) ||
+			HasArg(word.c_str(), keying)) continue;
+		std::string name;
+		for (wchar_t c : word) name += c < 0x80 ? static_cast<char>(c) : '?';
+		if (!ScreensaverRegistry::AddModes(name, modes)) {
+			// The report is where the results are read, so an old one must not pass for this run's.
+			std::ofstream("benchmark_report.txt") << "Unknown screensaver: " << name << "\n";
+			return 2;
+		}
+	}
+
 	int width = 1920;
 	int height = 1080;
-	if (HasArg(cmdLine, { L"4k", L"4K", L"2160", L"3840" })) {
+	if (HasArg(cmdLine, size4K)) {
 		width = 3840;
 		height = 2160;
 	}
-	else if (HasArg(cmdLine, { L"720" })) {
+	else if (HasArg(cmdLine, size720)) {
 		width = 1280;
 		height = 720;
 	}
-	const bool visual = HasArg(cmdLine, { L"visual", L"show", L"gui", L"window" });
-	const bool transparent = HasArg(cmdLine, { L"transparent" });
-	return RunBenchmark(width, height, 25, 75, visual, transparent);
+	return RunBenchmark(width, height, 25, 75, HasArg(cmdLine, show), HasArg(cmdLine, keying), modes);
 }
 
 // "DualScreenSaver matrix" shows one saver on every display and "DualScreenSaver matrix fire"

@@ -2,7 +2,9 @@
 #include "ScreenData.h"
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <cstring>
+#include <sstream>
 
 const wchar_t* g_modeNames[64] = { nullptr };
 int g_numScreensavers = 0;
@@ -79,6 +81,19 @@ const ScreensaverDef* FindByAlias(const char* alias) {
         }
     }
     return nullptr;
+}
+
+bool AddModes(const std::string& list, std::vector<int>& ids) {
+    std::istringstream names(list);
+    std::string name;
+    while (std::getline(names, name, ',')) {
+        if (name.empty()) continue;
+        const bool isId = name.size() <= 2 && std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
+        const ScreensaverDef* def = isId ? GetById(std::atoi(name.c_str())) : FindByAlias(name.c_str());
+        if (!def) return false;
+        ids.push_back(def->id);
+    }
+    return true;
 }
 
 void Execute(int id, const RenderContext& ctx) {

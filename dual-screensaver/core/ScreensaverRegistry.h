@@ -71,6 +71,9 @@ namespace ScreensaverRegistry {
     const ScreensaverDef* GetById(int id);
     const ScreensaverDef* FindByAlias(const wchar_t* alias);
     const ScreensaverDef* FindByAlias(const char* alias);
+    // Adds the savers in `list`, names or IDs separated by commas ("blood,melt,12"), to `ids`.
+    // Returns false when one of them does not exist.
+    bool AddModes(const std::string& list, std::vector<int>& ids);
     void Execute(int id, const RenderContext& ctx);
     // After a frame of `def`: keys out black in what changed when its Transparent setting is on.
     void KeyOptionalTransparency(const ScreensaverDef* def, const Frame& frame, ScreenData& data);

@@ -93,6 +93,9 @@ struct ScreenData {
     // to bottom. Window sides are not here; they come with the platforms.
     std::vector<IRect> desktopWalls;
     int desktopPlatformsVersion = 0;
+    // The open windows, for savers that flow around them: every one, also where another covers it.
+    // They come with a new desktopPlatformsVersion too.
+    std::vector<IRect> desktopWindows;
 
     // Copies of the desktop under the window, for savers that cut pieces out of it (Window
     // Walkers' doors). Only a host that sets canCopyDesktop serves them: a saver adds a rect to

@@ -169,7 +169,8 @@ int RunGolden(const std::string& file, bool update) {
     return fails == 0 ? 0 : 1;
 }
 
-int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, const BenchmarkView& view) {
+int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, const std::vector<int>& modes,
+                 const BenchmarkView& view) {
     std::ofstream report("benchmark_report.txt", std::ios::trunc);
     auto log = [&](const std::string& text) {
         std::fputs(text.c_str(), stdout);
@@ -185,6 +186,7 @@ int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, const
     bool stopped = false;
     for (const ScreensaverDef& def : ScreensaverRegistry::GetAll()) {
         if (stopped) break;
+        if (!modes.empty() && std::find(modes.begin(), modes.end(), def.id) == modes.end()) continue;
         SeedRand(1);
         HeadlessScreen screen(width, height);
         std::vector<double> times;

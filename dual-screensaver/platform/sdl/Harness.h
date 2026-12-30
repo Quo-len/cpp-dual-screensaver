@@ -11,5 +11,7 @@ int RunGolden(const std::string& file, bool update);
 using BenchmarkView = std::function<bool(const uint32_t* pixels, int width, int height, const std::string& caption)>;
 
 // Times every saver at width x height and writes benchmark_report.txt. With a `view`, every
-// frame is also shown; showing is not part of the timing.
-int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, const BenchmarkView& view = {});
+// frame is also shown; showing is not part of the timing. `modes` holds the IDs of the savers to
+// run; empty runs all of them.
+int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, const std::vector<int>& modes,
+                 const BenchmarkView& view = {});

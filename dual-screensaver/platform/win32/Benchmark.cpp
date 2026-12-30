@@ -52,7 +52,7 @@ static LRESULT CALLBACK BenchWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM 
 	return DefWindowProc(hWnd, msg, wParam, lParam);
 }
 
-int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, bool visual, bool transparent)
+int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, bool visual, bool transparent, const std::vector<int>& modes)
 {
 	AllocConsole();
 	FILE* fDummy;
@@ -144,6 +144,7 @@ int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, bool 
 	for (int mode = 0; mode < g_numScreensavers; ++mode)
 	{
 		if (s_abortVisual) break;
+		if (!modes.empty() && std::find(modes.begin(), modes.end(), mode) == modes.end()) continue;
 		const ScreensaverDef* def = ScreensaverRegistry::GetById(mode);
 		if (transparent && (!def || !def->transparentOption)) continue;
 		DWORD gdiInitial = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);

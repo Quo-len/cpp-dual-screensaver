@@ -5,7 +5,7 @@
 //   dualsaver --xscreensaver          draw into $XSCREENSAVER_WINDOW (or -window-id ID)
 //   dualsaver --xscreensaver-config [FILE]   write the XScreenSaver module description
 //   dualsaver --config                settings screen
-//   dualsaver --golden FILE [--update] | --benchmark [visual] [4k]
+//   dualsaver --golden FILE [--update] | --benchmark [visual] [4k] [savers]
 //   dualsaver --smoke [--shots DIR]   render every mode in a hidden window, optionally saving
 //                                     each mode's last frame as DIR/<mode>.png
 #include "ConfigScreen.h"
@@ -54,6 +54,7 @@ struct Options {
     bool benchmark = false;
     bool benchmark4k = false;
     bool benchmarkVisual = false;
+    std::vector<int> benchmarkModes; // empty for all
     bool update = false;
     const char* golden = nullptr;
     const char* shotsDir = nullptr;
@@ -192,11 +193,13 @@ bool ParseArgs(int argc, char** argv, Options& o) {
         }
         else if (is("--benchmark")) {
             o.benchmark = true;
-            for (int extra = 0; extra < 2 && i + 1 < argc; ++extra) {
+            for (; i + 1 < argc && argv[i + 1][0] != '-'; ++i) {
                 if (std::strcmp(argv[i + 1], "4k") == 0) o.benchmark4k = true;
                 else if (std::strcmp(argv[i + 1], "visual") == 0) o.benchmarkVisual = true;
-                else break;
-                ++i;
+                else if (!ScreensaverRegistry::AddModes(argv[i + 1], o.benchmarkModes)) {
+                    std::fprintf(stderr, "unknown screensaver: %s\n", argv[i + 1]);
+                    return false;
+                }
             }
         }
         else if (is("--golden") && hasValue) o.golden = argv[++i];
@@ -214,7 +217,7 @@ bool ParseArgs(int argc, char** argv, Options& o) {
             std::fprintf(stderr,
                 "usage: dualsaver [mode [mode2]] [--random] [--window] [--frames N]\n"
                 "       dualsaver --config | --xscreensaver | --xscreensaver-config [FILE]\n"
-                "       dualsaver --golden FILE [--update] | --benchmark [visual] [4k] | --smoke [--shots DIR]\n");
+                "       dualsaver --golden FILE [--update] | --benchmark [visual] [4k] [mode,mode...] | --smoke [--shots DIR]\n");
             return false;
         }
     }
@@ -548,7 +551,7 @@ void ReconcileDisplays(std::vector<std::unique_ptr<Screen>>& screens) {
 }
 
 // The benchmark with every frame shown in a window, scaled to fit the display. Esc stops it.
-int RunVisualBenchmark(int width, int height) {
+int RunVisualBenchmark(int width, int height, const std::vector<int>& modes) {
     float fit = 1.0f;
     SDL_Rect usable;
     if (SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &usable)) {
@@ -588,7 +591,7 @@ int RunVisualBenchmark(int width, int height) {
         SDL_RenderPresent(renderer);
         return true;
     };
-    const int result = RunBenchmark(width, height, 25, 75, show);
+    const int result = RunBenchmark(width, height, 25, 75, modes, show);
     SDL_DestroyTexture(texture);
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
@@ -712,7 +715,7 @@ int main(int argc, char** argv) {
     }
     const int benchW = opt.benchmark4k ? 3840 : 1920;
     const int benchH = opt.benchmark4k ? 2160 : 1080;
-    if (opt.benchmark && !opt.benchmarkVisual) return RunBenchmark(benchW, benchH, 25, 75);
+    if (opt.benchmark && !opt.benchmarkVisual) return RunBenchmark(benchW, benchH, 25, 75, opt.benchmarkModes);
     if (!opt.config && !opt.benchmark && !ChooseModes(opt)) return 2;
 
     // Outside a Wayland session (X11 desktops, ssh -X, containers) go straight to X11: probing
@@ -731,7 +734,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     int result = 0;
-    if (opt.benchmark) result = RunVisualBenchmark(benchW, benchH);
+    if (opt.benchmark) result = RunVisualBenchmark(benchW, benchH, opt.benchmarkModes);
     else if (opt.smoke) result = RunSmoke(opt.shotsDir);
     else if (opt.config) result = RunConfigScreen();
     else result = RunScreens(opt);

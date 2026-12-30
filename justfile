@@ -108,17 +108,17 @@ debug:
     @Write-Host "==> Building Debug (x64)..." -ForegroundColor Cyan
     & "{{msbuild}}" {{solution}} /p:Configuration=Debug /p:Platform=x64 /v:minimal /nologo
 
-# Run headless performance benchmark & GDI leak tests (default: 1080p, or specify '4k')
+# Run headless performance benchmark & GDI leak tests (default: all savers at 1080p; e.g. 'just bench 4k', 'just bench blood,melt')
 [windows]
-bench res="": build
+bench *args: build
     @Write-Host "`n==> Running Headless Benchmark Suite..." -ForegroundColor Yellow
-    Start-Process -FilePath "{{bin}}" -ArgumentList ("--benchmark " + "{{res}}").Trim() -Wait -NoNewWindow
+    Start-Process -FilePath "{{bin}}" -ArgumentList ("--benchmark " + "{{args}}").Trim() -Wait -NoNewWindow
     @Get-Content benchmark_report.txt
 
-# Run the headless benchmark (default: 1080p, or specify '4k')
+# Run the headless benchmark (default: all savers at 1080p; e.g. 'just bench 4k', 'just bench blood,melt')
 [unix]
-bench res="": build
-    {{app}} --benchmark {{res}}
+bench *args: build
+    {{app}} --benchmark {{args}}
     @cat benchmark_report.txt
 
 # Compare every saver's frames (fixed seed and clock) with tests/golden/windows.txt
@@ -143,23 +143,23 @@ golden-update: build
     {{app}} --golden tests/golden/linux.txt --update
 
 # Run 4K benchmark (3840x2160)
-bench-4k: (bench "4k")
+bench-4k *args: (bench "4k" args)
 
-# Run on-screen visual benchmark showcase (e.g. 'just bench-visual' or 'just bench-visual 4k')
+# Run on-screen visual benchmark showcase (e.g. 'just bench-visual' or 'just bench-visual 4k blood')
 [windows]
-bench-visual res="": build
+bench-visual *args: build
     @Write-Host "`n==> Launching Visual Benchmark Showcase..." -ForegroundColor Yellow
-    Start-Process -FilePath "{{bin}}" -ArgumentList ("--benchmark visual " + "{{res}}").Trim() -Wait -NoNewWindow
+    Start-Process -FilePath "{{bin}}" -ArgumentList ("--benchmark visual " + "{{args}}").Trim() -Wait -NoNewWindow
     @Get-Content benchmark_report.txt
 
 [unix]
-bench-visual res="": build
-    {{app}} --benchmark visual {{res}}
+bench-visual *args: build
+    {{app}} --benchmark visual {{args}}
     @cat benchmark_report.txt
 
 # Alias for bench
 [windows]
-test res="": (bench res)
+test *args: (bench args)
 
 # Build and run every CTest test
 [unix]
@@ -233,7 +233,7 @@ modes:
     @echo "Available screensaver modes for 'just run <mode>':"
     @echo "  Simulations     : matrix, gol, ant, brain, perlin, fire, sand, pendulum (chaos)"
     @echo "  Geometry & Math : donut, julia, mandelbrot, clifford, curl, harmonograph (harmo), grid, pipes"
-    @echo "  Retro & Visuals : tetris (blocks), pacman (pac), invaders (space/galaga), invaders-legacy (space-legacy), arkanoid (breakout), asteroids (rocks), dungeon (stone), snake, nyancat (nyan), asciiquarium (aquarium/fish), cbonsai (tree/bonsai), badapple (apple), stars, dvd, pong, pong-legacy, maze, maze-legacy, sort, sort-legacy, graph (graphs), rubik (cube), memory, source (code), monitor (top), glitch (artifacts/crt), pcb (router/circuit), walkers (walk/pet/shimeji), shells (hacker/term), melt (drip/melting), snow (snowfall/winter), fifteen (puzzle/slide), clock, earth, blank"
+    @echo "  Retro & Visuals : tetris (blocks), pacman (pac), invaders (space/galaga), invaders-legacy (space-legacy), arkanoid (breakout), asteroids (rocks), dungeon (stone), snake, nyancat (nyan), asciiquarium (aquarium/fish), cbonsai (tree/bonsai), badapple (apple), stars, dvd, pong, pong-legacy, maze, maze-legacy, sort, sort-legacy, graph (graphs), rubik (cube), memory, source (code), monitor (top), glitch (artifacts/crt), pcb (router/circuit), walkers (walk/pet/shimeji), shells (hacker/term), melt (drip/melting), snow (snowfall/winter), fifteen (puzzle/slide), blood (fluid/ink/liquid), clock, earth, blank"
     @echo ""
 
 # Clean build output and intermediate folders

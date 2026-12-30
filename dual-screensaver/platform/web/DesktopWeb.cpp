@@ -40,6 +40,7 @@ void ApplyDesktop(ScreenData& data, int width, int height) {
     const Desktop& d = g_desktop;
     data.canCopyDesktop = !d.pixels.empty() && d.width == width && d.height == height;
     data.desktopPlatforms.clear();
+    data.desktopWindows.clear();
     data.desktopObstacles.clear();
     data.desktopGridW = data.desktopGridH = data.workBottom = 0;
     data.desktopPlatformsVersion++;
@@ -47,6 +48,7 @@ void ApplyDesktop(ScreenData& data, int width, int height) {
 
     data.workBottom = d.taskbarTop;
     data.desktopPlatforms = Platforms(d);
+    data.desktopWindows = d.windows;
 
     constexpr int CELL = 8;
     data.desktopGridW = (width + CELL - 1) / CELL;

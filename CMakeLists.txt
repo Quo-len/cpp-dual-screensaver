@@ -13,6 +13,8 @@ set(SRC ${CMAKE_SOURCE_DIR}/dual-screensaver)
 
 # Portable code: renderers' simulation helpers and the Rubik solver have no OS dependency.
 add_library(dualsaver_portable STATIC
+    ${SRC}/utils/FluidSolver.cpp
+    ${SRC}/utils/FluidSpace.cpp
     ${SRC}/utils/RubikCube.cpp
     ${SRC}/utils/Clock.cpp
     ${SRC}/utils/SettingsStoreIni.cpp
@@ -30,6 +32,10 @@ if(NOT WIN32)
         ${SRC}/core/SettingsModel.cpp
         ${SRC}/core/Settings.cpp
         ${SRC}/platform/posix/FontPosix.cpp
+        ${SRC}/gfx/FluidFilm.cpp
+        ${SRC}/gfx/FluidGrains.cpp
+        ${SRC}/gfx/FluidLight.cpp
+        ${SRC}/gfx/FluidMarks.cpp
         ${SRC}/gfx/GlyphAtlas.cpp
         ${SRC}/gfx/Overlay.cpp
         ${SRC}/utils/Perlin.cpp
@@ -51,11 +57,17 @@ endif()
 add_library(dualsaver_core_check OBJECT
     ${CORE_RENDERERS} ${CORE_SETTINGS}
     ${SRC}/core/ScreensaverRegistry.cpp
+    ${SRC}/gfx/FluidFilm.cpp
+    ${SRC}/gfx/FluidGrains.cpp
+    ${SRC}/gfx/FluidLight.cpp
+    ${SRC}/gfx/FluidMarks.cpp
     ${SRC}/gfx/GlyphAtlas.cpp
     ${SRC}/gfx/Overlay.cpp
     ${SRC}/utils/Perlin.cpp
     ${SRC}/gfx/PixelCanvas.cpp
     ${SRC}/gfx/RetroCanvas.cpp
+    ${SRC}/utils/FluidSolver.cpp
+    ${SRC}/utils/FluidSpace.cpp
     ${SRC}/utils/RubikCube.cpp
     ${SRC}/utils/SettingsStoreIni.cpp
     ${SRC}/core/Settings.cpp
@@ -70,6 +82,10 @@ enable_testing()
 add_executable(rubik_solver_test tests/rubik_solver_test.cpp)
 target_link_libraries(rubik_solver_test PRIVATE dualsaver_portable)
 add_test(NAME rubik_solver COMMAND rubik_solver_test)
+
+add_executable(fluid_solver_test tests/fluid_solver_test.cpp)
+target_link_libraries(fluid_solver_test PRIVATE dualsaver_portable)
+add_test(NAME fluid_solver COMMAND fluid_solver_test)
 
 add_executable(settings_store_test tests/settings_store_test.cpp)
 target_link_libraries(settings_store_test PRIVATE dualsaver_portable)
@@ -328,7 +344,7 @@ if(MSVC)
     # Same code generation as the Visual Studio project: static runtime, /O2, fast floating
     # point, function-level linking, intrinsics, SDL checks, whole-program optimization.
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-    foreach(t dualsaver_portable rubik_solver_test settings_store_test retro_canvas_test settings_model_test
+    foreach(t dualsaver_portable fluid_solver_test rubik_solver_test settings_store_test retro_canvas_test settings_model_test
             DualScreenSaver dualsaver)
         if(TARGET ${t})
             set_property(TARGET ${t} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -342,7 +358,7 @@ if(MSVC)
         endif()
     endforeach()
 else()
-    foreach(t dualsaver_portable dualsaver_platform rubik_solver_test settings_store_test retro_canvas_test
+    foreach(t dualsaver_portable dualsaver_platform fluid_solver_test rubik_solver_test settings_store_test retro_canvas_test
             settings_model_test platform_services_test)
         target_compile_options(${t} PRIVATE -Wall -Wextra $<$<CONFIG:Release>:-O2 -ffast-math>)
     endforeach()

@@ -1,13 +1,13 @@
 # DualSaver
 
-A multi-monitor screensaver in C++20 with 51 procedural, ASCII-art, transparent desktop and self-playing retro arcade modes. It runs natively on
+A multi-monitor screensaver in C++20 with 52 procedural, ASCII-art, transparent desktop and self-playing retro arcade modes. It runs natively on
 **Windows** (a Win32 `.scr`), **Linux** (an SDL3 app and XScreenSaver module, packaged as `.deb`, `.rpm` and `.tar.gz`) and
 **macOS** (a `.saver` bundle plus an app). Every display can show a different mode, and all drawing is done in software,
 so it needs no GPU.
 
 **[Try every mode in your browser](https://quo-len.github.io/win32-dual-screensaver/)**: the same C++ code, compiled to WebAssembly.
 
-> 📚 **Navigation**: [Features](#features) • [Visual Modes](#visual-modes-51-built-in) • [Windows](#installation-windows) • [Linux](#installation-linux) • [macOS](#installation-macos) • [Settings](#configuration--settings) • [Command Line](#command-line) • [Building](#building-from-source) • [🎬 Video Converter Guide](scripts/README.md)
+> 📚 **Navigation**: [Features](#features) • [Visual Modes](#visual-modes-52-built-in) • [Windows](#installation-windows) • [Linux](#installation-linux) • [macOS](#installation-macos) • [Settings](#configuration--settings) • [Command Line](#command-line) • [Building](#building-from-source) • [🎬 Video Converter Guide](scripts/README.md)
 
 ---
 
@@ -22,7 +22,7 @@ so it needs no GPU.
 
 ---
 
-## Visual Modes (51 Built-in)
+## Visual Modes (52 Built-in)
 
 | #   | Mode                     | Description                                                                |
 | --- | ------------------------ | -------------------------------------------------------------------------- |
@@ -77,6 +77,7 @@ so it needs no GPU.
 | 48  | **Melting Screen** | Transparent melting columns and bright pixel-sorting streaks dripping downward from desktop windows |
 | 49  | **Snowfall & Drift** | Transparent snowfall of big unique 6-fold ice crystals that pile up on desktop windows and the taskbar and spill off corners |
 | 50  | **Sliding Tile Puzzle** | Transparent 3x3 or 4x4 sliding puzzle that splits your live screen (or a floating region) into tiles, shuffles and solves itself, then fades back seamlessly |
+| 51  | **Blood** | Transparent glossy liquid that flows over your live desktop, gathers in pools and splashes by itself; color, amount, speed, flow, gloss, grain and opacity are adjustable, and it can flow around open windows |
 
 ---
 
@@ -113,7 +114,7 @@ To uninstall, choose another screensaver and delete `DualScreenSaver.scr` (from 
 
 ### Transparent Modes on Idle (Task Scheduler)
 
-On Windows 10/11, the built-in `.scr` idle timer switches to an isolated `Screen-saver` desktop with no wallpaper or windows, so transparent modes (`glitch`, `pcb`, `walkers`, `shells`, `melt`, `snow`, `fifteen`, and `blank`, `matrix`, `fire`, `ant`, `pipes`, `bonsai` or `sand` with their **Transparent** setting on) render over a black background when triggered automatically. To run them over your **live desktop** on idle with zero background CPU/RAM overhead, use **Task Scheduler**:
+On Windows 10/11, the built-in `.scr` idle timer switches to an isolated `Screen-saver` desktop with no wallpaper or windows, so transparent modes (`glitch`, `pcb`, `walkers`, `shells`, `melt`, `snow`, `fifteen`, `blood`, and `blank`, `matrix`, `fire`, `ant`, `pipes`, `bonsai` or `sand` with their **Transparent** setting on) render over a black background when triggered automatically. To run them over your **live desktop** on idle with zero background CPU/RAM overhead, use **Task Scheduler**:
 
 1. Open `control desk.cpl,,@screensaver` and set **Screen saver** to **(None)**.
 2. Press `Win + R`, run `taskschd.msc`, and click **Create Task...** in the right pane.
@@ -258,6 +259,7 @@ the random pool, **←/→** move the last-used slider (hold **Shift** for ten s
 | `/p <HWND>`               | Renders preview inside parent window handle                        | `DualScreenSaver.exe /p 123456`             |
 | `/debug`                  | Launches with live Performance HUD overlay enabled by default      | `DualScreenSaver.exe /debug`                |
 | `--benchmark [4k]`        | Runs headless benchmark & GDI leak test on all modes (1080p or 4K) | `DualScreenSaver.exe --benchmark 4k`        |
+| `--benchmark [4k] <modes>` | Benchmarks only these modes: names or numbers, separated by commas or spaces | `DualScreenSaver.exe --benchmark blood,melt,12` |
 | `--benchmark visual [4k]` | Runs on-screen visual benchmark showcase (1080p or 4K)             | `DualScreenSaver.exe --benchmark visual 4k` |
 | `--benchmark transparent [4k]` | Benchmarks the savers with a Transparent option, see-through mode on | `DualScreenSaver.exe --benchmark transparent` |
 | `<mode1> [mode2]`         | Launch immediately with specific modes by name                     | `DualScreenSaver.exe matrix earth`          |
@@ -279,6 +281,7 @@ the random pool, **←/→** move the last-used slider (hold **Shift** for ten s
 | `--xscreensaver` | Draw into XScreenSaver's window (used by the module) | `dualsaver --xscreensaver` |
 | `--xscreensaver-config [FILE]` | Write the XScreenSaver options page | `dualsaver --xscreensaver-config dualsaver.xml` |
 | `--benchmark [4k]` | Headless benchmark of every mode (1080p or 4K), writes `benchmark_report.txt` | `dualsaver --benchmark 4k` |
+| `--benchmark [4k] <modes>` | Benchmarks only these modes: names or numbers, separated by commas or spaces | `dualsaver --benchmark blood,melt,12` |
 | `--benchmark visual [4k]` | The same benchmark with every frame shown in a window; Esc stops it | `dualsaver --benchmark visual` |
 | `--smoke [--shots DIR]` | Render a few frames of every mode, optionally saving PNGs | `dualsaver --smoke --shots shots` |
 
@@ -287,7 +290,7 @@ the random pool, **←/→** move the last-used slider (hold **Shift** for ten s
 `donut`, `gol`, `matrix`, `earth`, `blank`, `julia`, `stars`, `dvd`, `grid`, `pong`, `maze`, `clock`, `perlin`, `fire`,
 `memory`, `sort`, `ant`, `pipes`, `brain`, `mandelbrot`, `clifford`, `curl`, `harmonograph`, `badapple`, `asciiquarium`,
 `cbonsai`, `nyancat`, `snake`, `invaders`, `pacman`, `tetris`, `invaders-legacy`, `pong-legacy`, `sort-legacy`,
-`maze-legacy`, `arkanoid`, `asteroids`, `dungeon`, `graph`, `sand`, `source`, `monitor`, `pendulum`, `rubik`, `glitch`, `pcb`, `walkers`, `shells`, `melt`, `snow`, `fifteen`.
+`maze-legacy`, `arkanoid`, `asteroids`, `dungeon`, `graph`, `sand`, `source`, `monitor`, `pendulum`, `rubik`, `glitch`, `pcb`, `walkers`, `shells`, `melt`, `snow`, `fifteen`, `blood`.
 
 Aliases also work, e.g. `bonsai`, `tree`, `aquarium`, `fish`, `nyan`, `pac`, `blocks`, `space`, `breakout`, `rocks`,
 `cube`, `chaos`, `code`, `top`. `just modes` lists them all.
@@ -317,6 +320,7 @@ just run 4k <mode>       # Launch specific mode in 4K (e.g., just run 4k bonsai)
 just modes               # List all available animation modes
 just bench               # Run headless benchmark at 1080p
 just bench 4k            # Run headless benchmark in 4K (3840x2160)
+just bench blood,melt    # Benchmark only these modes
 just bench-visual        # Run visual on-screen showcase benchmark (1080p)
 just config              # Launch configuration settings dialog (/c)
 just golden              # Check every mode against the golden frame hashes
@@ -377,7 +381,7 @@ screenshot of a Windows desktop there, and System Monitor shows simulated figure
 
 ### Testing & Golden Hashes
 
-- **Unit & build checks:** `just cmake-test` (Windows), `ctest --preset linux-release` / `macos-release`, or `just linux-test` (Ubuntu Docker container). This compiles `dualsaver_core_check` (proving renderers do not depend on `<windows.h>`) and runs `rubik_solver`, `settings_store`, `retro_canvas`, `overlay`, `settings_model`, `platform_services`, `sdl_smoke`, and `golden_frames` / `sdl_golden`.
+- **Unit & build checks:** `just cmake-test` (Windows), `ctest --preset linux-release` / `macos-release`, or `just linux-test` (Ubuntu Docker container). This compiles `dualsaver_core_check` (proving renderers do not depend on `<windows.h>`) and runs `rubik_solver`, `fluid_solver`, `settings_store`, `retro_canvas`, `overlay`, `settings_model`, `platform_services`, `sdl_smoke`, and `golden_frames` / `sdl_golden`.
 - **Golden frame hashes:** `just golden` renders frames 1, 30, and 90 at 1280x720 for every mode and compares their hashes against `tests/golden/windows.txt` (or `tests/golden/linux.txt` on Linux). Mismatches are saved to `golden_diff/`. When a renderer change intentionally alters pixels (or a new mode is added), update the hashes with `just golden-update` (and on Windows with Docker, run `dualsaver --golden /src/tests/golden/linux.txt --update` inside the Ubuntu container to refresh `tests/golden/linux.txt`).
 - **Lint & copy-paste checks:** `just lint` (Docker `cppcheck` + `clang-tidy`), `just lint-windows` (Visual Studio `clang-tidy` on `platform/win32/`), and `just dupes` (`jscpd`).
 
@@ -396,6 +400,7 @@ Contributors: see [AGENTS.md](AGENTS.md) for the architecture, coding rules and 
 
 - 🐮 **[cowsay](https://github.com/tnalpgge/rank-amateur-cowsay)** by Tony Monroe — The cow and the `dragon-and-cow` artwork in the `Blank` screensaver.
 - 🌳 **[PyBonsai](https://github.com/Ben-Edwards44/PyBonsai)** by [Ben Edwards](https://github.com/Ben-Edwards44) — Procedural fractal bonsai generation algorithms and tree branching models (Classic, Fibonacci, Offset Fibonacci, and Random Offset Fibonacci) in the `cbonsai` screensaver.
+- 🩸 **[Blood](https://github.com/anomalyco/blood)** by Anomaly (MIT License) — The fluid simulation and its look in the `Blood` screensaver ([license](dual-screensaver/assets/LICENSE-blood.txt)).
 - 🔤 **[DejaVu Fonts](https://dejavu-fonts.github.io/)** — Terminal font (Sans Mono) and settings window font (Sans) embedded in the Linux and macOS builds.
 - 🈂️ **[M PLUS 1 Code](https://github.com/coz-m/MPLUS_FONTS)** by the M+ FONTS Project (SIL Open Font License) — Katakana subset for the Matrix rain in the Linux and macOS builds.
 - 🧩 **[SDL3](https://libsdl.org/)** and **[stb_truetype](https://github.com/nothings/stb)** — Windowing, input and font rasterizing on Linux and macOS.
