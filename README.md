@@ -259,7 +259,7 @@ the random pool, **←/→** move the last-used slider (hold **Shift** for ten s
 | `/p <HWND>`               | Renders preview inside parent window handle                        | `DualScreenSaver.exe /p 123456`             |
 | `/debug`                  | Launches with live Performance HUD overlay enabled by default      | `DualScreenSaver.exe /debug`                |
 | `--benchmark [4k]`        | Runs headless benchmark & GDI leak test on all modes (1080p or 4K) | `DualScreenSaver.exe --benchmark 4k`        |
-| `--benchmark [4k] <modes>` | Benchmarks only these modes: names or numbers, separated by commas or spaces | `DualScreenSaver.exe --benchmark blood,melt,12` |
+| `--benchmark [4k] <modes>` | Benchmarks only the modes you name, as many as you like: names or numbers, separated by commas or spaces | `DualScreenSaver.exe --benchmark blood,melt,12` |
 | `--benchmark visual [4k]` | Runs on-screen visual benchmark showcase (1080p or 4K)             | `DualScreenSaver.exe --benchmark visual 4k` |
 | `--benchmark transparent [4k]` | Benchmarks the savers with a Transparent option, see-through mode on | `DualScreenSaver.exe --benchmark transparent` |
 | `<mode1> [mode2]`         | Launch immediately with specific modes by name                     | `DualScreenSaver.exe matrix earth`          |
@@ -281,7 +281,7 @@ the random pool, **←/→** move the last-used slider (hold **Shift** for ten s
 | `--xscreensaver` | Draw into XScreenSaver's window (used by the module) | `dualsaver --xscreensaver` |
 | `--xscreensaver-config [FILE]` | Write the XScreenSaver options page | `dualsaver --xscreensaver-config dualsaver.xml` |
 | `--benchmark [4k]` | Headless benchmark of every mode (1080p or 4K), writes `benchmark_report.txt` | `dualsaver --benchmark 4k` |
-| `--benchmark [4k] <modes>` | Benchmarks only these modes: names or numbers, separated by commas or spaces | `dualsaver --benchmark blood,melt,12` |
+| `--benchmark [4k] <modes>` | Benchmarks only the modes you name, as many as you like: names or numbers, separated by commas or spaces | `dualsaver --benchmark blood,melt,12` |
 | `--benchmark visual [4k]` | The same benchmark with every frame shown in a window; Esc stops it | `dualsaver --benchmark visual` |
 | `--smoke [--shots DIR]` | Render a few frames of every mode, optionally saving PNGs | `dualsaver --smoke --shots shots` |
 
@@ -320,10 +320,13 @@ just run 4k <mode>       # Launch specific mode in 4K (e.g., just run 4k bonsai)
 just modes               # List all available animation modes
 just bench               # Run headless benchmark at 1080p
 just bench 4k            # Run headless benchmark in 4K (3840x2160)
-just bench blood,melt    # Benchmark only these modes
+just bench <modes>       # Benchmark any modes you name, one or many (e.g., just bench blood or just bench perlin,curl,12)
+just bench 4k <modes>    # The same in 4K
 just bench-visual        # Run visual on-screen showcase benchmark (1080p)
 just config              # Launch configuration settings dialog (/c)
 just golden              # Check every mode against the golden frame hashes
+just golden <modes>      # Check only the modes you name (e.g., just golden perlin,curl,12)
+just golden-update       # Accept intended visual changes; name modes to update only those
 just package             # DualScreenSaver.scr and DualScreenSaver-x64.zip into dist/
 just cmake-test          # CMake build + CTest
 just linux-test          # Linux build + tests in Docker
@@ -382,7 +385,7 @@ screenshot of a Windows desktop there, and System Monitor shows simulated figure
 ### Testing & Golden Hashes
 
 - **Unit & build checks:** `just cmake-test` (Windows), `ctest --preset linux-release` / `macos-release`, or `just linux-test` (Ubuntu Docker container). This compiles `dualsaver_core_check` (proving renderers do not depend on `<windows.h>`) and runs `rubik_solver`, `fluid_solver`, `settings_store`, `retro_canvas`, `overlay`, `settings_model`, `platform_services`, `sdl_smoke`, and `golden_frames` / `sdl_golden`.
-- **Golden frame hashes:** `just golden` renders frames 1, 30, and 90 at 1280x720 for every mode and compares their hashes against `tests/golden/windows.txt` (or `tests/golden/linux.txt` on Linux). Mismatches are saved to `golden_diff/`. When a renderer change intentionally alters pixels (or a new mode is added), update the hashes with `just golden-update` (and on Windows with Docker, run `dualsaver --golden /src/tests/golden/linux.txt --update` inside the Ubuntu container to refresh `tests/golden/linux.txt`).
+- **Golden frame hashes:** `just golden` renders frames 1, 30, and 90 at 1280x720 for every mode and compares their hashes against `tests/golden/windows.txt` (or `tests/golden/linux.txt` on Linux). Mismatches are saved to `golden_diff/`. When a renderer change intentionally alters pixels (or a new mode is added), update the hashes with `just golden-update` (and on Windows with Docker, run `dualsaver --golden /src/tests/golden/linux.txt --update` inside the Ubuntu container to refresh `tests/golden/linux.txt`). Both recipes take the names or numbers of any modes to check or update only those, e.g. `just golden perlin,curl,12`.
 - **Lint & copy-paste checks:** `just lint` (Docker `cppcheck` + `clang-tidy`), `just lint-windows` (Visual Studio `clang-tidy` on `platform/win32/`), and `just dupes` (`jscpd`).
 
 Contributors: see [AGENTS.md](AGENTS.md) for the architecture, coding rules and how to verify a change.

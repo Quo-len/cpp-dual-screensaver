@@ -102,9 +102,15 @@ std::string NarrowName(const wchar_t* name) {
 
 } // namespace
 
-int RunGolden(const std::string& file, bool update) {
+int RunGolden(const std::string& file, bool update, const std::vector<int>& modes) {
+    for (int mode : modes) {
+        if (!GoldenSkips(mode)) continue;
+        std::printf("%s has no golden frames.\n", NarrowName(ScreensaverRegistry::GetById(mode)->name).c_str());
+        return 2;
+    }
+
     std::map<std::string, std::string> expected;
-    if (!update) {
+    {
         std::ifstream in(file);
         std::string line;
         while (std::getline(in, line)) {
@@ -112,10 +118,10 @@ int RunGolden(const std::string& file, bool update) {
             const size_t sp = line.find(' ');
             if (sp != std::string::npos && line[0] != '#') expected[line.substr(0, sp)] = line.substr(sp + 1);
         }
-        if (expected.empty()) {
-            std::printf("No golden data in %s; run with --update first.\n", file.c_str());
-            return 1;
-        }
+    }
+    if (!update && expected.empty()) {
+        std::printf("No golden data in %s; run with --update first.\n", file.c_str());
+        return 1;
     }
 
     std::stringstream out;
@@ -124,13 +130,19 @@ int RunGolden(const std::string& file, bool update) {
     int fails = 0, checked = 0;
     for (const ScreensaverDef& def : ScreensaverRegistry::GetAll()) {
         if (GoldenSkips(def.id)) continue;
+        const std::string key = std::to_string(def.id);
+        if (!modes.empty() && std::find(modes.begin(), modes.end(), def.id) == modes.end()) {
+            // Updating some savers keeps the hashes of the others.
+            const auto kept = expected.find(key);
+            if (kept != expected.end()) out << key << " " << kept->second << "\n";
+            continue;
+        }
         SetTestClock(true, GOLDEN_CLOCK_START);
         SeedRand(1);
         HeadlessScreen screen(GOLDEN_W, GOLDEN_H);
         ClearFrame(screen.ctx.frame, screen.ctx.frame.Bounds());
 
         std::string hashes;
-        const std::string key = std::to_string(def.id);
         const int lastFrame = GOLDEN_FRAMES[std::size(GOLDEN_FRAMES) - 1];
         for (int f = 1; f <= lastFrame; ++f) {
             SetTestClock(true, GOLDEN_CLOCK_START + static_cast<uint64_t>(f) * 33);

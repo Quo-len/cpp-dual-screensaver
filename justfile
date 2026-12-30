@@ -108,39 +108,39 @@ debug:
     @Write-Host "==> Building Debug (x64)..." -ForegroundColor Cyan
     & "{{msbuild}}" {{solution}} /p:Configuration=Debug /p:Platform=x64 /v:minimal /nologo
 
-# Run headless performance benchmark & GDI leak tests (default: all savers at 1080p; e.g. 'just bench 4k', 'just bench blood,melt')
+# Run headless performance benchmark & GDI leak tests: all savers, or any you name (e.g. 'just bench', 'just bench 4k', 'just bench blood', 'just bench 4k perlin,curl,12')
 [windows]
 bench *args: build
     @Write-Host "`n==> Running Headless Benchmark Suite..." -ForegroundColor Yellow
     Start-Process -FilePath "{{bin}}" -ArgumentList ("--benchmark " + "{{args}}").Trim() -Wait -NoNewWindow
     @Get-Content benchmark_report.txt
 
-# Run the headless benchmark (default: all savers at 1080p; e.g. 'just bench 4k', 'just bench blood,melt')
+# Run the headless benchmark: all savers, or any you name (e.g. 'just bench', 'just bench 4k', 'just bench blood', 'just bench 4k perlin,curl,12')
 [unix]
 bench *args: build
     {{app}} --benchmark {{args}}
     @cat benchmark_report.txt
 
-# Compare every saver's frames (fixed seed and clock) with tests/golden/windows.txt
+# Compare the savers' frames (fixed seed and clock) with tests/golden/windows.txt: all, or any you name (e.g. 'just golden perlin,curl,12')
 [windows]
-golden: build
+golden *args: build
     @Write-Host "`n==> Checking golden frames..." -ForegroundColor Yellow
-    $p = Start-Process -FilePath "{{bin}}" -ArgumentList "--golden tests/golden/windows.txt" -Wait -NoNewWindow -PassThru; if ($p.ExitCode -ne 0) { Write-Host "Golden frames differ; see golden_diff/" -ForegroundColor Red; exit 1 } else { Write-Host "Golden frames match" -ForegroundColor Green }
+    $p = Start-Process -FilePath "{{bin}}" -ArgumentList ("--golden tests/golden/windows.txt " + "{{args}}").Trim() -Wait -NoNewWindow -PassThru; if ($p.ExitCode -eq 2) { Write-Host "Unknown saver, or one without golden frames: {{args}}" -ForegroundColor Red; exit 2 } elseif ($p.ExitCode -ne 0) { Write-Host "Golden frames differ; see golden_diff/" -ForegroundColor Red; exit 1 } else { Write-Host "Golden frames match" -ForegroundColor Green }
 
-# Compare every saver's frames (fixed seed and clock) with tests/golden/linux.txt
+# Compare the savers' frames (fixed seed and clock) with tests/golden/linux.txt: all, or any you name (e.g. 'just golden perlin,12')
 [linux]
-golden: build
-    {{app}} --golden tests/golden/linux.txt
+golden *args: build
+    {{app}} --golden tests/golden/linux.txt {{args}}
 
-# Regenerate tests/golden/windows.txt after an intended visual change
+# Regenerate tests/golden/windows.txt after an intended visual change: all savers, or only those you name
 [windows]
-golden-update: build
-    Start-Process -FilePath "{{bin}}" -ArgumentList "--golden tests/golden/windows.txt --update" -Wait -NoNewWindow
+golden-update *args: build
+    $p = Start-Process -FilePath "{{bin}}" -ArgumentList ("--golden tests/golden/windows.txt --update " + "{{args}}").Trim() -Wait -NoNewWindow -PassThru; if ($p.ExitCode -ne 0) { Write-Host "Unknown saver, or one without golden frames: {{args}}" -ForegroundColor Red; exit 1 }
 
-# Regenerate tests/golden/linux.txt after an intended visual change
+# Regenerate tests/golden/linux.txt after an intended visual change: all savers, or only those you name
 [linux]
-golden-update: build
-    {{app}} --golden tests/golden/linux.txt --update
+golden-update *args: build
+    {{app}} --golden tests/golden/linux.txt --update {{args}}
 
 # Run 4K benchmark (3840x2160)
 bench-4k *args: (bench "4k" args)

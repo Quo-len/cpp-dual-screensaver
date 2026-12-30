@@ -31,18 +31,29 @@ bool HasArg(const wchar_t* cmdLine, std::initializer_list<const wchar_t*> names)
 	return false;
 }
 
+std::string Narrow(const std::wstring& text)
+{
+	std::string out;
+	for (wchar_t c : text) out += c < 0x80 ? static_cast<char>(c) : '?';
+	return out;
+}
+
+// --golden <file> [--update] [savers]: without savers, all are checked or updated.
 int RunGoldenFromArgs()
 {
 	int argc = 0;
 	LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
 	std::wstring file = L"golden.txt";
 	bool update = false;
+	bool known = true;
+	std::vector<int> modes;
 	for (int i = 1; i < argc; ++i) {
 		if (wcscmp(argv[i], L"--golden") == 0 && i + 1 < argc && argv[i + 1][0] != L'-') file = argv[++i];
 		else if (wcscmp(argv[i], L"--update") == 0) update = true;
+		else if (argv[i][0] != L'-') known = ScreensaverRegistry::AddModes(Narrow(argv[i]), modes) && known;
 	}
 	LocalFree(static_cast<HLOCAL>(argv));
-	return RunGolden(file, update);
+	return known ? RunGolden(file, update, modes) : 2;
 }
 
 // --benchmark [4k] [visual] [transparent] [savers]: words that are none of the options name the
@@ -61,8 +72,7 @@ int RunBenchmarkFromArgs(const wchar_t* cmdLine)
 		if (word[0] == L'-' || word[0] == L'/' || HasArg(word.c_str(), { L"1080" })) continue;
 		if (HasArg(word.c_str(), size4K) || HasArg(word.c_str(), size720) || HasArg(word.c_str(), show) ||
 			HasArg(word.c_str(), keying)) continue;
-		std::string name;
-		for (wchar_t c : word) name += c < 0x80 ? static_cast<char>(c) : '?';
+		const std::string name = Narrow(word);
 		if (!ScreensaverRegistry::AddModes(name, modes)) {
 			// The report is where the results are read, so an old one must not pass for this run's.
 			std::ofstream("benchmark_report.txt") << "Unknown screensaver: " << name << "\n";

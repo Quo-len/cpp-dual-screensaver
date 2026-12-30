@@ -442,14 +442,20 @@ void WriteBmp(const std::string& path, const uint32_t* px, int w, int h) {
 
 }  // namespace
 
-int RunGolden(const std::wstring& file, bool update)
+int RunGolden(const std::wstring& file, bool update, const std::vector<int>& modes)
 {
 	AllocConsole();
 	FILE* fDummy;
 	freopen_s(&fDummy, "CONOUT$", "w", stdout);
 
+	for (int mode : modes) {
+		if (!GoldenSkips(mode)) continue;
+		std::wcout << g_modeNames[mode] << L" has no golden frames.\n";
+		return 2;
+	}
+
 	std::map<std::string, std::string> expected;
-	if (!update) {
+	{
 		std::ifstream in(file);
 		std::string line;
 		while (std::getline(in, line)) {
@@ -457,10 +463,10 @@ int RunGolden(const std::wstring& file, bool update)
 			const size_t sp = line.find(' ');
 			if (sp != std::string::npos && line[0] != '#') expected[line.substr(0, sp)] = line.substr(sp + 1);
 		}
-		if (expected.empty()) {
-			std::cout << "No golden data in the given file; run with --update first.\n";
-			return 1;
-		}
+	}
+	if (!update && expected.empty()) {
+		std::cout << "No golden data in the given file; run with --update first.\n";
+		return 1;
 	}
 
 	HDC screenDC = GetDC(NULL);
@@ -480,6 +486,12 @@ int RunGolden(const std::wstring& file, bool update)
 		if (GoldenSkips(mode)) continue;
 		const ScreensaverDef* def = ScreensaverRegistry::GetById(mode);
 		if (!def) continue;
+		if (!modes.empty() && std::find(modes.begin(), modes.end(), mode) == modes.end()) {
+			// Updating some savers keeps the hashes of the others.
+			const auto kept = expected.find(std::to_string(mode));
+			if (kept != expected.end()) out << mode << " " << kept->second << "\n";
+			continue;
+		}
 
 		SetTestClock(true, GOLDEN_CLOCK_START);
 		SeedRand(1);

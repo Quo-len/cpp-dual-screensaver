@@ -220,6 +220,7 @@ WebGL; `web/settings.js` builds the controls. Savers drawn over the desktop get 
 | CTest on Linux/macOS | `just test` |
 | CMake build / CMake build + CTest on Windows | `just cmake-build` / `just cmake-test` |
 | Golden-frame check / accept intended changes (Windows, Linux) | `just golden` / `just golden-update` |
+| The same for only some savers, any number, by name or ID | `just golden perlin,curl,12` / `just golden-update perlin` |
 | Release files into `dist/` for this OS (.scr + zip, deb/rpm/tgz, dmg) | `just package` |
 | Linux app build + tests / Linux packages, in Docker from any OS | `just linux-test` / `just linux-package` |
 | Copy-paste check (jscpd via npx, settings in `.jscpd.json`) / static analysis in Docker (cppcheck, clang-tidy) | `just dupes` / `just lint` |
@@ -227,7 +228,7 @@ WebGL; `web/settings.js` builds the controls. Savers drawn over the desktop get 
 | Linux/macOS: run one mode in a window | `dualsaver <alias> --window` |
 | Linux/macOS: render every mode, save PNGs | `dualsaver --smoke --shots DIR` |
 | Benchmark 1080p / 4K / on screen | `DualScreenSaver.exe --benchmark` / `--benchmark 4k` / `--benchmark visual` (same flags for `dualsaver`) |
-| Benchmark only some savers, by name or ID (fast check of one change) | `just bench blood,melt` / `DualScreenSaver.exe --benchmark [4k] blood,melt,12` |
+| Benchmark only some savers, any number, by name or ID (fast check of one change) | `just bench blood,melt` / `DualScreenSaver.exe --benchmark [4k] blood,melt,12` |
 | Benchmark the Transparent option (Windows): time with keying, share of the screen changed | `DualScreenSaver.exe --benchmark transparent [4k]` |
 | Run one mode in a window | `DualScreenSaver.exe <alias>` |
 | Install Emscripten into `build/emsdk` (once) / build and smoke-test the browser version / serve it locally | `just web-setup` / `just web` / `just web-serve` |
