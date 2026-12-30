@@ -76,8 +76,9 @@ struct IntLanes {
 
     IntLanes(__m128i value) : v(value) {}
     IntLanes(int value) : v(_mm_set1_epi32(value)) {}
-    explicit IntLanes(Lanes value) : v(_mm_cvttps_epi32(value.v)) {}
+    explicit IntLanes(Lanes value) : v(TruncateToInt(value.v)) {}
     explicit operator Lanes() const { return _mm_cvtepi32_ps(v); }
+    static IntLanes Load(const int* p) { return _mm_loadu_si128(reinterpret_cast<const __m128i*>(p)); }
     // Straight into a register: it is slow to load what was just written in smaller pieces.
     static IntLanes Pick(const uint32_t* table, const int* places) {
         return _mm_set_epi32(static_cast<int>(table[places[3]]), static_cast<int>(table[places[2]]),
@@ -90,6 +91,7 @@ struct IntLanes {
     IntLanes(int value) : v(value) {}
     explicit IntLanes(Lanes value) : v(static_cast<int>(value.v)) {}
     explicit operator Lanes() const { return static_cast<float>(v); }
+    static IntLanes Load(const int* p) { return *p; }
     static IntLanes Pick(const uint32_t* table, const int* places) { return static_cast<int>(table[places[0]]); }
     void Store(int* p) const { *p = v; }
 #endif
@@ -100,21 +102,52 @@ inline IntLanes operator+(IntLanes a, IntLanes b) { return _mm_add_epi32(a.v, b.
 inline IntLanes operator-(IntLanes a, IntLanes b) { return _mm_sub_epi32(a.v, b.v); }
 inline IntLanes operator&(IntLanes a, IntLanes b) { return _mm_and_si128(a.v, b.v); }
 inline IntLanes operator|(IntLanes a, IntLanes b) { return _mm_or_si128(a.v, b.v); }
+inline IntLanes operator^(IntLanes a, IntLanes b) { return _mm_xor_si128(a.v, b.v); }
 inline IntLanes operator<<(IntLanes a, int bits) { return _mm_slli_epi32(a.v, bits); }
 inline IntLanes operator>>(IntLanes a, int bits) { return _mm_srli_epi32(a.v, bits); } // fills with zeros
 // Only for factors from 0 to 32767.
 inline IntLanes operator*(IntLanes a, IntLanes b) { return _mm_madd_epi16(a.v, b.v); }
 // 1 or 0 in each lane.
 inline IntLanes operator>(IntLanes a, IntLanes b) { return _mm_srli_epi32(_mm_cmpgt_epi32(a.v, b.v), 31); }
+// For any factors: the lower 32 bits of the product.
+inline IntLanes Multiply(IntLanes a, uint32_t b) {
+#ifdef __wasm_simd128__
+    return (__m128i)wasm_i32x4_mul((v128_t)a.v, wasm_i32x4_splat(static_cast<int>(b)));
+#else
+    const __m128i factor = _mm_set1_epi32(static_cast<int>(b));
+    const __m128i even = _mm_mul_epu32(a.v, factor);
+    const __m128i odd = _mm_mul_epu32(_mm_srli_epi64(a.v, 32), factor);
+    return _mm_unpacklo_epi32(_mm_shuffle_epi32(even, _MM_SHUFFLE(0, 0, 2, 0)), _mm_shuffle_epi32(odd, _MM_SHUFFLE(0, 0, 2, 0)));
+#endif
+}
+inline bool Same(IntLanes a, IntLanes b) { return _mm_movemask_epi8(_mm_cmpeq_epi32(a.v, b.v)) == 0xFFFF; }
+// Masks for Choose(): all bits are set in the lanes where a < b.
+inline IntLanes Less(IntLanes a, IntLanes b) { return _mm_cmplt_epi32(a.v, b.v); }
+inline IntLanes Less(Lanes a, Lanes b) { return _mm_castps_si128(_mm_cmplt_ps(a.v, b.v)); }
+// `a` in the lanes where the mask is set, `b` in the others.
+inline IntLanes Choose(IntLanes mask, IntLanes a, IntLanes b) {
+    return _mm_or_si128(_mm_and_si128(mask.v, a.v), _mm_andnot_si128(mask.v, b.v));
+}
+inline Lanes Choose(IntLanes mask, Lanes a, Lanes b) {
+    const __m128 m = _mm_castsi128_ps(mask.v);
+    return _mm_or_ps(_mm_and_ps(m, a.v), _mm_andnot_ps(m, b.v));
+}
 #else
 inline IntLanes operator+(IntLanes a, IntLanes b) { return a.v + b.v; }
 inline IntLanes operator-(IntLanes a, IntLanes b) { return a.v - b.v; }
 inline IntLanes operator&(IntLanes a, IntLanes b) { return a.v & b.v; }
 inline IntLanes operator|(IntLanes a, IntLanes b) { return a.v | b.v; }
+inline IntLanes operator^(IntLanes a, IntLanes b) { return a.v ^ b.v; }
 inline IntLanes operator<<(IntLanes a, int bits) { return a.v << bits; }
 inline IntLanes operator>>(IntLanes a, int bits) { return static_cast<int>(static_cast<uint32_t>(a.v) >> bits); }
 inline IntLanes operator*(IntLanes a, IntLanes b) { return a.v * b.v; }
 inline IntLanes operator>(IntLanes a, IntLanes b) { return a.v > b.v ? 1 : 0; }
+inline IntLanes Multiply(IntLanes a, uint32_t b) { return static_cast<int>(static_cast<uint32_t>(a.v) * b); }
+inline bool Same(IntLanes a, IntLanes b) { return a.v == b.v; }
+inline IntLanes Less(IntLanes a, IntLanes b) { return a.v < b.v ? -1 : 0; }
+inline IntLanes Less(Lanes a, Lanes b) { return a.v < b.v ? -1 : 0; }
+inline IntLanes Choose(IntLanes mask, IntLanes a, IntLanes b) { return mask.v ? a : b; }
+inline Lanes Choose(IntLanes mask, Lanes a, Lanes b) { return mask.v ? a : b; }
 #endif
 
 // Writes a, b, c and d of the first lane, then those of the second, and so on.
@@ -153,3 +186,9 @@ inline Lanes Min(Lanes a, Lanes b) { return a.v < b.v ? a : b; }
 inline Lanes Max(Lanes a, Lanes b) { return a.v > b.v ? a : b; }
 inline Lanes Sqrt(Lanes a) { return std::sqrt(a.v); }
 #endif
+
+inline IntLanes FloorToInt(Lanes a) {
+    const IntLanes i(a);
+    return i + Less(a, Lanes(i));
+}
+inline Lanes UnsignedToFloat(IntLanes a) { return Lanes(a >> 16) * 65536.0f + Lanes(a & 0xFFFF); }

@@ -74,7 +74,7 @@ private:
             const __m128 off = _mm_and_ps(_mm_add_ps(_mm_set1_ps(start), steps), noSign);
             return _mm_max_ps(_mm_min_ps(_mm_sub_ps(reach4, off), most4), _mm_setzero_ps());
         };
-        const __m128i parts = _mm_cvttps_epi32(
+        const __m128i parts = TruncateToInt(
             _mm_mul_ps(_mm_mul_ps(part(AcrossX(dx, dy), stepsX), part(AcrossY(dx, dy), stepsY)), cover4));
         const __m128i weight = _mm_or_si128(parts, _mm_slli_epi32(parts, 16));
         const __m128i rest = _mm_sub_epi16(_mm_set1_epi16(256), weight);

@@ -39,8 +39,8 @@ void MixDark(uint32_t* out, const Lights& lights, uint32_t dark, Lanes color, La
     const __m128i low = _mm_set1_epi32(0x00FF00FF);
     const __m128i c = lights.Opaque().v;
     const __m128i d = _mm_set1_epi32(static_cast<int>(dark));
-    const __m128i ofC = _mm_cvttps_epi32(color.v);
-    const __m128i ofD = _mm_sub_epi32(_mm_cvttps_epi32(all.v), ofC);
+    const __m128i ofC = TruncateToInt(color.v);
+    const __m128i ofD = _mm_sub_epi32(TruncateToInt(all.v), ofC);
     const __m128i c2 = _mm_or_si128(ofC, _mm_slli_epi32(ofC, 16));
     const __m128i d2 = _mm_or_si128(ofD, _mm_slli_epi32(ofD, 16));
     const __m128i rb = _mm_add_epi16(_mm_mullo_epi16(_mm_and_si128(c, low), c2), _mm_mullo_epi16(_mm_and_si128(d, low), d2));

@@ -9,11 +9,11 @@
 
 struct FlowParticle {
     float x, y;
-    float prev_x, prev_y;
     int life;
 };
 
 struct PerlinState {
+    int width = 0, height = 0;
     std::vector<FlowParticle> flowParticles;
     float flowZOff = 0.0f;
     int perm[512] = { 0 };
@@ -31,10 +31,12 @@ void RenderPerlin(const Frame& frame, ScreenData* data) {
         state.initialized = true;
     }
 
-    if (data->cols != width || data->rows != height || data->pixels.empty()) {
-        data->cols = width;
-        data->rows = height;
-        data->pixels.assign(width * height, 0xFF000000);
+    PixelCanvas canvas;
+    canvas.Begin(frame, 0, 0, width, height);
+    if (state.width != width || state.height != height) {
+        state.width = width;
+        state.height = height;
+        canvas.Clear(0);
 
         int numParticles = (width * height) / 500;
         if (numParticles > 8000) numParticles = 8000;
@@ -43,13 +45,12 @@ void RenderPerlin(const Frame& frame, ScreenData* data) {
         for (auto& p : state.flowParticles) {
             p.x = (float)(Rand() % width);
             p.y = (float)(Rand() % height);
-            p.prev_x = p.x;
-            p.prev_y = p.y;
             p.life = Rand() % 200 + 50;
         }
     }
 
     const uint8_t fadeSpeed = 6;
+    FadeFrame(frame, fadeSpeed);
 
     state.flowZOff += 0.003f;
     const float PI = 3.14159265358979323846f;
@@ -82,7 +83,7 @@ void RenderPerlin(const Frame& frame, ScreenData* data) {
             int iy = (int)p.y;
 
             if (ix >= 0 && ix < width && iy >= 0 && iy < height) {
-                data->pixels[iy * width + ix] = col;
+                canvas.Row(iy)[ix] = col;
             }
         }
 
@@ -91,17 +92,9 @@ void RenderPerlin(const Frame& frame, ScreenData* data) {
         if (p.x < 0 || p.x >= width || p.y < 0 || p.y >= height || p.life <= 0) {
             p.x = (float)(Rand() % width);
             p.y = (float)(Rand() % height);
-            p.prev_x = p.x;
-            p.prev_y = p.y;
             p.life = Rand() % 200 + 50;
         }
-        else {
-            p.prev_x = p.x;
-            p.prev_y = p.y;
-        }
     }
-
-    PresentAndFadePixels(frame, 0, 0, data->pixels.data(), width, height, fadeSpeed);
 }
 
 REGISTER_SCREENSAVER(

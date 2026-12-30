@@ -32,6 +32,7 @@ if(NOT WIN32)
         ${SRC}/core/SettingsModel.cpp
         ${SRC}/core/Settings.cpp
         ${SRC}/platform/posix/FontPosix.cpp
+        ${SRC}/gfx/DungeonView.cpp
         ${SRC}/gfx/FluidFilm.cpp
         ${SRC}/gfx/FluidGrains.cpp
         ${SRC}/gfx/FluidLight.cpp
@@ -57,6 +58,7 @@ endif()
 add_library(dualsaver_core_check OBJECT
     ${CORE_RENDERERS} ${CORE_SETTINGS}
     ${SRC}/core/ScreensaverRegistry.cpp
+    ${SRC}/gfx/DungeonView.cpp
     ${SRC}/gfx/FluidFilm.cpp
     ${SRC}/gfx/FluidGrains.cpp
     ${SRC}/gfx/FluidLight.cpp

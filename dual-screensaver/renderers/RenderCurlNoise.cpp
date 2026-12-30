@@ -10,11 +10,11 @@
 
 struct FlowParticle {
     float x, y;
-    float prev_x, prev_y;
     int life;
 };
 
 struct CurlState {
+    int width = 0, height = 0;
     std::vector<FlowParticle> flowParticles;
     float flowZOff = 0.0f;
     int perm[512] = { 0 };
@@ -44,10 +44,12 @@ void RenderCurlNoise(const Frame& frame, ScreenData* data) {
 
     auto& state = data->GetCustomState<CurlState>(21);
 
-    if (data->cols != width || data->rows != height || data->pixels.empty() || (int)state.flowParticles.size() != g_CurlCount || !state.initialized) {
-        data->cols = width;
-        data->rows = height;
-        data->pixels.assign(width * height, 0xFF000000);
+    PixelCanvas canvas;
+    canvas.Begin(frame, 0, 0, width, height);
+    if (state.width != width || state.height != height || (int)state.flowParticles.size() != g_CurlCount || !state.initialized) {
+        state.width = width;
+        state.height = height;
+        canvas.Clear(0);
 
         int numParticles = g_CurlCount;
         if (numParticles <= 0) numParticles = 1000;
@@ -56,8 +58,6 @@ void RenderCurlNoise(const Frame& frame, ScreenData* data) {
         for (auto& p : state.flowParticles) {
             p.x = (float)(Rand() % width);
             p.y = (float)(Rand() % height);
-            p.prev_x = p.x;
-            p.prev_y = p.y;
             p.life = Rand() % 300 + 50;
         }
 
@@ -66,10 +66,9 @@ void RenderCurlNoise(const Frame& frame, ScreenData* data) {
         state.initialized = true;
     }
 
-    uint32_t* px = data->pixels.data();
-
     // Fade the background slightly each frame for the trailing effect
     const uint8_t fadeSpeed = 4;
+    FadeFrame(frame, fadeSpeed);
 
     // Slowly move forward in the Z axis of the noise field
     state.flowZOff += 0.001f;
@@ -112,8 +111,6 @@ void RenderCurlNoise(const Frame& frame, ScreenData* data) {
         if (p.x < 0 || p.x >= width || p.y < 0 || p.y >= height || p.life <= 0) {
             p.x = (float)(Rand() % width);
             p.y = (float)(Rand() % height);
-            p.prev_x = p.x;
-            p.prev_y = p.y;
             p.life = Rand() % 300 + 50;
         }
 
@@ -123,14 +120,9 @@ void RenderCurlNoise(const Frame& frame, ScreenData* data) {
         if (ix >= 0 && ix < width && iy >= 0 && iy < height) {
             float angle = atan2f(vy, vx);
             int lutIdx = static_cast<int>((angle + 3.14159265f) * (256.0f / 6.2831853f)) & 255;
-            px[iy * width + ix] = hueLut[lutIdx];
+            canvas.Row(iy)[ix] = hueLut[lutIdx];
         }
-
-        p.prev_x = p.x;
-        p.prev_y = p.y;
     }
-
-    PresentAndFadePixels(frame, 0, 0, px, width, height, fadeSpeed);
 }
 
 REGISTER_SCREENSAVER(21, L"Curl Noise Particles", "curl", { "curl", "noise", "particles" }, WRAP_FRAME(RenderCurlNoise), GetCurlSettings(), true);

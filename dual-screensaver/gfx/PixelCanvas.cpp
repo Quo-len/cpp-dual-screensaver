@@ -171,15 +171,21 @@ static void CopyAndFadeSpan(uint32_t* src, uint32_t* dst, int n, uint8_t amount)
     }
 }
 
-void PresentAndFadePixels(const Frame& f, int x, int y, uint32_t* pixels, int w, int h, uint8_t amount) {
-    if (w <= 0 || h <= 0) return;
-
-    uint32_t* dstBase = FrameBlock(f, x, y, w, h);
-    if (!dstBase) return;
-    const size_t stride = static_cast<size_t>(f.stride);
-
-    for (int row = 0; row < h; ++row) {
-        CopyAndFadeSpan(pixels + static_cast<size_t>(row) * w, dstBase + row * stride, w, amount);
+void FadeFrame(const Frame& f, uint8_t amount) {
+    if (!f.px) return;
+    for (int y = 0; y < f.height; ++y) {
+        uint32_t* row = f.Row(y);
+        int x = 0;
+#if DS_HAVE_SSE2
+        // No test for pixels that are black already: guessing wrong costs more than writing them.
+        const __m128i subV = FadeMask(amount);
+        const __m128i alphaV = _mm_set1_epi32(static_cast<int>(0xFF000000u));
+        for (; x + 4 <= f.width; x += 4) {
+            __m128i* p = reinterpret_cast<__m128i*>(row + x);
+            _mm_storeu_si128(p, _mm_or_si128(_mm_subs_epu8(_mm_loadu_si128(p), subV), alphaV));
+        }
+#endif
+        for (; x < f.width; ++x) row[x] = FadePixel(row[x], amount);
     }
 }
 

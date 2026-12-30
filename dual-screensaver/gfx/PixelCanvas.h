@@ -29,9 +29,9 @@ private:
     int lastFrameH = 0;
 };
 
-// PresentPixels, then subtracts `amount` from each RGB channel of `pixels` (clamped at 0, alpha
-// set to 0xFF), in a single pass over the buffer. Trail renderers call it at the end of a frame.
-void PresentAndFadePixels(const Frame& f, int x, int y, uint32_t* pixels, int w, int h, uint8_t amount);
+// Subtracts `amount` from each RGB channel of the whole frame (clamped at 0, alpha set to 0xFF).
+// A trail renderer registered with skipsClear calls it first and then draws over the older trails.
+void FadeFrame(const Frame& f, uint8_t amount);
 
 // View of a w x h block of a frame. The frame loop clears the frame to black before every
 // render unless the renderer registers with skipsClear, so nothing is cleared here.
