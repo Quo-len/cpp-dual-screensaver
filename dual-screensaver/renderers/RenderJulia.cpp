@@ -5,18 +5,18 @@
 #include "../settings/JuliaSettings.h"
 #include "ColorTheme.h"
 #include "GlyphAtlas.h"
+#include "CellDamage.h"
 #include <algorithm>
 #include <math.h>
 #include <vector>
 
 struct JuliaState {
     float A = 0.0f;
-    std::vector<char> b;
-    std::vector<uint8_t> iterBuf;
+    std::vector<uint32_t> cells, lastCells; // character << 24 | color, 0 when blank
     GlyphAtlas atlas;
     FontSpec atlasFont;
     CenteredTextBlock layout;
-    PixelCanvas canvas;
+    CellDamage damage;
 };
 
 void RenderJulia(const Frame& frame, ScreenData* data) {
@@ -31,9 +31,7 @@ void RenderJulia(const Frame& frame, ScreenData* data) {
     if (W <= 0) W = 1;
     if (H <= 0) H = 1;
 
-    std::vector<char>& b = state.b;
-    b.assign(W * H, ' ');
-    state.iterBuf.assign(W * H, 0);
+    state.cells.assign(static_cast<size_t>(W) * H, 0);
 
     double zoom = 1.0 + 0.15 * sin(state.A * 0.3);
     double widthInComplex = 3.5 / zoom;
@@ -52,6 +50,13 @@ void RenderJulia(const Frame& frame, ScreenData* data) {
     const char* insideChars = "WM#0@&8Q";
     int maxIter = 80;
 
+    uint32_t colors[81]; // by iteration count
+    for (int it = 0; it <= maxIter; it++) {
+        if (g_JuliaTheme == COLOR_THEME_DEFAULT) colors[it] = 0xFFFFFF;
+        else if (it == maxIter) colors[it] = GetColorThemeBase(g_JuliaTheme, 0xFFFFFF);
+        else colors[it] = ScaleColorTheme(g_JuliaTheme, static_cast<uint8_t>(100 + (it * 155) / maxIter), 0xFFFFFF);
+    }
+
     for (int y = 0; y < H; y++) {
         for (int x = 0; x < W; x++) {
             double zx = minX + x * dx;
@@ -63,13 +68,10 @@ void RenderJulia(const Frame& frame, ScreenData* data) {
                 zx = tmp;
                 iter++;
             }
-            state.iterBuf[y * W + x] = static_cast<uint8_t>(iter);
-            if (iter == maxIter) {
-                b[y * W + x] = insideChars[(x * 17 + y * 31) % 8];
-            }
-            else {
-                b[y * W + x] = iter < 3 ? ' ' : charset[iter % 13];
-            }
+            char c;
+            if (iter == maxIter) c = insideChars[(x * 17 + y * 31) % 8];
+            else c = iter < 3 ? ' ' : charset[iter % 13];
+            if (c != ' ') state.cells[y * W + x] = static_cast<uint32_t>(c) << 24 | colors[iter];
         }
     }
 
@@ -78,27 +80,13 @@ void RenderJulia(const Frame& frame, ScreenData* data) {
         state.atlasFont = data->termFont;
     }
     state.layout.Update(data->termFont, frame.Bounds(), W, H);
-    state.canvas.Begin(frame, 0, 0, width, height);
 
-    const int charW = fm.charWidth;
-    const int charH = fm.height;
-    for (int y = 0; y < H; y++) {
-        for (int x = 0; x < W; x++) {
-            char c = b[y * W + x];
-            if (c == ' ') continue;
-            uint32_t col = 0xFFFFFF;
-            if (g_JuliaTheme != COLOR_THEME_DEFAULT) {
-                const uint8_t it = state.iterBuf[y * W + x];
-                if (it == maxIter) {
-                    col = GetColorThemeBase(g_JuliaTheme, 0xFFFFFF);
-                } else {
-                    const uint8_t br = static_cast<uint8_t>(100 + (it * 155) / maxIter);
-                    col = ScaleColorTheme(g_JuliaTheme, br, 0xFFFFFF);
-                }
-            }
-            state.atlas.Draw(state.canvas, state.layout.x + x * charW, state.layout.y + y * charH, c - ' ', col);
-        }
-    }
+    const CellDamage::Layout layout = { state.layout.x, state.layout.y, fm.charWidth, fm.height, W, H,
+                                        state.atlas.ReachX(fm.charWidth), state.atlas.ReachY(fm.height) };
+    state.damage.Draw(frame, *data, layout, state.cells, state.lastCells, 0x000000,
+        [&](PixelCanvas& canvas, int x, int y, uint32_t cell) {
+            if (cell != 0) state.atlas.Draw(canvas, x, y, static_cast<int>(cell >> 24) - ' ', cell & 0x00FFFFFF);
+        });
 
     state.A += g_ASpeed * 0.5f * std::clamp(g_JuliaSpeed, 0.2f, 4.0f);
 }
@@ -109,5 +97,6 @@ REGISTER_SCREENSAVER(
     "julia",
     { "julia", "spirals" },
     WRAP_FRAME(RenderJulia),
-    GetJuliaSettings()
+    GetJuliaSettings(),
+    true
 );

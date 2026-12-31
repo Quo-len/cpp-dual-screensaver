@@ -1,5 +1,6 @@
 #pragma once
 #include "Frame.h"
+#include "TileDamage.h"
 #include <vector>
 #include <cstdint>
 #include <cstddef>
@@ -15,7 +16,7 @@ void PresentScaledPixels(const Frame& f, int dstX, int dstY, int dstW, int dstH,
 
 struct ScreenData;
 
-// Presents the same scaled buffer every frame, but copies and reports as damage only the rows
+// Presents the same scaled buffer every frame, but copies and reports as damage only the parts
 // that changed since the last call. Register the saver with skipsClear so the host keeps the frame.
 class ScaledPresenter {
 public:
@@ -24,6 +25,7 @@ public:
 
 private:
     std::vector<uint32_t> last;
+    std::vector<IRect> changed;
     int lastSrcW = 0;
     int lastFrameW = 0;
     int lastFrameH = 0;
@@ -73,15 +75,16 @@ public:
     // Marks every tile overlapping the inclusive pixel range, clamped to the buffer.
     void TouchRect(int x0, int y0, int x1, int y1);
 
-    // Copies the lit tiles (every tile when `all`) into the frame at (x, y), fades them, and
-    // returns the bounding box of what was copied in frame coordinates (empty if nothing).
-    IRect PresentAndFade(const Frame& f, int x, int y, bool all);
+    // Copies the lit tiles (every tile on a full redraw) into the frame, reports them as damage
+    // and fades them.
+    void PresentAndFade(const Frame& f, ScreenData& data);
 
 private:
     static constexpr int TILE_SHIFT = 5;
 
     std::vector<uint32_t> pixels;
     std::vector<uint16_t> tileLife;
+    TileDamage damage;
     int width = 0;
     int height = 0;
     int tilesX = 0;

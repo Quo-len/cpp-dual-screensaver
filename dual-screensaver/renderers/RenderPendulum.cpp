@@ -223,7 +223,7 @@ void RenderPendulum(const Frame& frame, ScreenData* data) {
     }
 
     // Covers the arms too: TouchLine marked the tiles under them.
-    const IRect shown = s.trail.PresentAndFade(frame, 0, 0, data->fullRedraw);
+    s.trail.PresentAndFade(frame, *data);
 
     if (g_PendulumShowArms && frame.px) {
         uint32_t* back = frame.px;
@@ -241,11 +241,6 @@ void RenderPendulum(const Frame& frame, ScreenData* data) {
             SolidDot(back, stride, bw, bh, p.tipX, p.tipY, 4, p.color);
         }
         SolidDot(back, stride, bw, bh, cx, cy, 4, 0xFFFFFF);
-    }
-
-    if (!data->fullRedraw) {
-        data->MarkClean();
-        data->MarkDirty(shown);
     }
 }
 

@@ -288,11 +288,7 @@ void RenderHarmonograph(const Frame& frame, ScreenData* data) {
     // -------------------------------------------------------------------
     // Blit the still-glowing tiles to screen, then fade them for the next frame
     // -------------------------------------------------------------------
-    const IRect shown = state.trail.PresentAndFade(frame, 0, 0, data->fullRedraw);
-    if (!data->fullRedraw) {
-        data->MarkClean();
-        data->MarkDirty(shown);
-    }
+    state.trail.PresentAndFade(frame, *data);
 }
 
 REGISTER_SCREENSAVER(22, L"Harmonograph", "harmonograph", { "harmonograph", "harmo" }, WRAP_FRAME(RenderHarmonograph), {}, true);

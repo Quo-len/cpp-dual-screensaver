@@ -5,6 +5,7 @@
 #include "../settings/MatrixSettings.h"
 #include "ColorTheme.h"
 #include "GlyphAtlas.h"
+#include "CellDamage.h"
 #include <algorithm>
 #include <vector>
 #include "Random.h"
@@ -19,7 +20,8 @@ struct MatrixState {
 
     GlyphAtlas atlas;
     int atlasFontSize = 0;
-    PixelCanvas canvas;
+    std::vector<uint32_t> cells, lastCells; // glyph << 24 | color, 0 when dark
+    CellDamage damage;
     float dropAccum = 0.0f;
 };
 
@@ -79,25 +81,25 @@ void RenderMatrix(const Frame& frame, ScreenData* data) {
         state.atlasFontSize = m_fontSize;
     }
 
-    state.canvas.Begin(frame, 0, 0, width, height);
-
-    for (int y = 0; y < m_rows; y++) {
-        for (int x = 0; x < m_cols; x++) {
-            int idx = y * m_cols + x;
-            int brightness = state.intensity[idx];
-            if (brightness == 0) continue;
-            uint32_t color;
-            if (g_MatrixTheme == COLOR_THEME_DEFAULT) {
-                color = (brightness > 240) ? 0xC8FFC8 : (static_cast<uint32_t>(brightness) << 8);
-            } else {
-                color = (brightness > 240)
-                    ? GetColorThemeHighlight(g_MatrixTheme, 0xC8FFC8)
-                    : ScaleColorTheme(g_MatrixTheme, static_cast<uint8_t>(brightness), 0x00FF00);
-            }
-            state.atlas.Draw(state.canvas, x * m_fontSize, y * m_fontSize, state.glyphs[idx], color);
+    state.cells.resize(state.glyphs.size());
+    for (size_t idx = 0; idx < state.cells.size(); idx++) {
+        const int brightness = state.intensity[idx];
+        uint32_t color = 0;
+        if (brightness > 240) {
+            color = (g_MatrixTheme == COLOR_THEME_DEFAULT) ? 0xC8FFC8 : GetColorThemeHighlight(g_MatrixTheme, 0xC8FFC8);
+        } else if (brightness > 0) {
+            color = (g_MatrixTheme == COLOR_THEME_DEFAULT) ? static_cast<uint32_t>(brightness) << 8
+                                                           : ScaleColorTheme(g_MatrixTheme, static_cast<uint8_t>(brightness), 0x00FF00);
         }
+        state.cells[idx] = color == 0 ? 0 : static_cast<uint32_t>(state.glyphs[idx]) << 24 | color;
     }
 
+    const CellDamage::Layout layout = { 0, 0, m_fontSize, m_fontSize, m_cols, m_rows,
+                                        state.atlas.ReachX(m_fontSize), state.atlas.ReachY(m_fontSize) };
+    state.damage.Draw(frame, *data, layout, state.cells, state.lastCells, 0x000000,
+        [&](PixelCanvas& canvas, int x, int y, uint32_t cell) {
+            if (cell != 0) state.atlas.Draw(canvas, x, y, static_cast<int>(cell >> 24), cell & 0x00FFFFFF);
+        });
 }
 
 REGISTER_SCREENSAVER(
@@ -107,7 +109,7 @@ REGISTER_SCREENSAVER(
     { "matrix" },
     WRAP_FRAME(RenderMatrix),
     GetMatrixSettings(),
-    false,
+    true,
     false,
     &g_MatrixTransparent
 );

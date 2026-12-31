@@ -345,11 +345,7 @@ void RenderClifford(const Frame& frame, ScreenData* data) {
         state.y[k] = oy[k];
     }
 
-    const IRect shown = state.trail.PresentAndFade(frame, 0, 0, data->fullRedraw);
-    if (!data->fullRedraw) {
-        data->MarkClean();
-        data->MarkDirty(shown);
-    }
+    state.trail.PresentAndFade(frame, *data);
 }
 
 REGISTER_SCREENSAVER(20, L"Clifford Attractor", "clifford", { "clifford", "attractor" }, WRAP_FRAME(RenderClifford), {}, true);

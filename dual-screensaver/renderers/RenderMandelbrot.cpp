@@ -3,6 +3,7 @@
 #include "ScreenData.h"
 #include "PixelCanvas.h"
 #include "GlyphAtlas.h"
+#include "CellDamage.h"
 #include <math.h>
 #include "Clock.h"
 
@@ -80,7 +81,8 @@ struct MandelbrotState {
     uint32_t mandLastTick = 0;
     GlyphAtlas atlas;
     FontSpec atlasFont;
-    PixelCanvas canvas;
+    std::vector<uint32_t> cells, lastCells; // character << 24 | color, 0 when blank
+    CellDamage damage;
 };
 
 void RenderMandelbrot(const Frame& frame, ScreenData* data) {
@@ -151,7 +153,7 @@ void RenderMandelbrot(const Frame& frame, ScreenData* data) {
         state.atlas.Build(data->termFont, L' ', 95);
         state.atlasFont = data->termFont;
     }
-    state.canvas.Begin(frame, 0, 0, width, height);
+    state.cells.assign(static_cast<size_t>(cols) * rows, 0);
 
     for (int row = 0; row < rows; row++) {
         double im  = y0 + row * dy;
@@ -199,9 +201,15 @@ void RenderMandelbrot(const Frame& frame, ScreenData* data) {
 
             // Colour: electric palette + slow phase rotation (~3 cycles / MAX_ITER)
             double t = fmod(smooth * (1.0 / 85.0) + pal, 1.0);
-            state.atlas.Draw(state.canvas, col * cw, row * ch, c - ' ', mandColor(t));
+            state.cells[row * cols + col] = static_cast<uint32_t>(c) << 24 | mandColor(t);
         }
     }
+
+    const CellDamage::Layout layout = { 0, 0, cw, ch, cols, rows, state.atlas.ReachX(cw), state.atlas.ReachY(ch) };
+    state.damage.Draw(frame, *data, layout, state.cells, state.lastCells, 0x000000,
+        [&](PixelCanvas& canvas, int x, int y, uint32_t cell) {
+            if (cell != 0) state.atlas.Draw(canvas, x, y, static_cast<int>(cell >> 24) - ' ', cell & 0x00FFFFFF);
+        });
 
     // Switch to next target when double precision gives out
     if (state.mandScale < TARGETS[state.mandTargetIdx].minScale) {
@@ -212,4 +220,4 @@ void RenderMandelbrot(const Frame& frame, ScreenData* data) {
     }
 }
 
-REGISTER_SCREENSAVER(19, L"Mandelbrot Zoom", "mandelbrot", { "mandelbrot", "mandel" }, WRAP_FRAME(RenderMandelbrot), {});
+REGISTER_SCREENSAVER(19, L"Mandelbrot Zoom", "mandelbrot", { "mandelbrot", "mandel" }, WRAP_FRAME(RenderMandelbrot), {}, true);

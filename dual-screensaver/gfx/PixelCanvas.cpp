@@ -119,31 +119,41 @@ void ScaledPresenter::Present(const Frame& f, ScreenData& data, const uint32_t* 
     auto firstShown = [](int s, int srcSize, int dstSize) {
         return static_cast<int>((static_cast<int64_t>(s) * dstSize + srcSize - 1) / srcSize);
     };
-    IRect band; // changed source pixels not drawn yet
-    auto flush = [&] {
-        if (band.Empty()) return;
-        const IRect r = { firstShown(band.left, srcW, f.width), firstShown(band.top, srcH, f.height),
-                          firstShown(band.right, srcW, f.width), firstShown(band.bottom, srcH, f.height) };
-        ScaleBlock(f.px, static_cast<size_t>(f.stride), f.width, f.height, src, srcW, srcH, r);
-        data.MarkDirty(r);
-        band = {};
-    };
 
-    // Changed rows this close together are drawn as one rectangle.
-    constexpr int MAX_GAP = 8;
+    // The changed pixels of each block of source pixels; blocks next to each other that changed
+    // are drawn as one rectangle.
+    constexpr int BLOCK = 16;
     data.MarkClean();
-    for (int y = 0; y < srcH; ++y) {
-        const uint32_t* now = src + static_cast<size_t>(y) * srcW;
-        uint32_t* old = last.data() + static_cast<size_t>(y) * srcW;
-        if (std::memcmp(now, old, static_cast<size_t>(srcW) * sizeof(uint32_t)) == 0) continue;
-        int x0 = 0, x1 = srcW;
-        while (now[x0] == old[x0]) ++x0;
-        while (now[x1 - 1] == old[x1 - 1]) --x1;
-        std::copy(now + x0, now + x1, old + x0);
-        if (!band.Empty() && y - band.bottom >= MAX_GAP) flush();
-        band = UnionRects(band, { x0, y, x1, y + 1 });
+    changed.resize((srcW + BLOCK - 1) / BLOCK);
+    for (int y0 = 0; y0 < srcH; y0 += BLOCK) {
+        const int y1 = (std::min)(y0 + BLOCK, srcH);
+        bool any = false;
+        for (int y = y0; y < y1; ++y) {
+            const uint32_t* now = src + static_cast<size_t>(y) * srcW;
+            uint32_t* old = last.data() + static_cast<size_t>(y) * srcW;
+            if (std::memcmp(now, old, static_cast<size_t>(srcW) * sizeof(uint32_t)) == 0) continue;
+            if (!any) std::fill(changed.begin(), changed.end(), IRect{});
+            any = true;
+            for (int x = 0, b = 0; x < srcW; x += BLOCK, ++b) {
+                int x0 = x, x1 = (std::min)(x + BLOCK, srcW);
+                if (std::memcmp(now + x0, old + x0, static_cast<size_t>(x1 - x0) * sizeof(uint32_t)) == 0) continue;
+                while (now[x0] == old[x0]) ++x0;
+                while (now[x1 - 1] == old[x1 - 1]) --x1;
+                std::copy(now + x0, now + x1, old + x0);
+                changed[b] = UnionRects(changed[b], { x0, y, x1, y + 1 });
+            }
+        }
+        if (!any) continue;
+        for (size_t b = 0; b < changed.size(); ++b) {
+            IRect run;
+            for (; b < changed.size() && !changed[b].Empty(); ++b) run = UnionRects(run, changed[b]);
+            if (run.Empty()) continue;
+            const IRect r = { firstShown(run.left, srcW, f.width), firstShown(run.top, srcH, f.height),
+                              firstShown(run.right, srcW, f.width), firstShown(run.bottom, srcH, f.height) };
+            ScaleBlock(f.px, static_cast<size_t>(f.stride), f.width, f.height, src, srcW, srcH, r);
+            data.MarkDirty(r);
+        }
     }
-    flush();
 }
 
 static inline uint32_t FadePixel(uint32_t c, uint32_t amount) {
@@ -232,15 +242,15 @@ void TrailBuffer::TouchRect(int x0, int y0, int x1, int y1) {
     }
 }
 
-IRect TrailBuffer::PresentAndFade(const Frame& f, int x, int y, bool all) {
-    IRect shown;
-    if (width <= 0 || height <= 0) return shown;
+void TrailBuffer::PresentAndFade(const Frame& f, ScreenData& data) {
+    if (width <= 0 || height <= 0) return;
 
-    uint32_t* dstBase = FrameBlock(f, x, y, width, height);
-    if (!dstBase) return shown;
+    uint32_t* dstBase = FrameBlock(f, 0, 0, width, height);
+    if (!dstBase) return;
+    const bool all = data.fullRedraw;
+    damage.Begin(f);
     const size_t stride = static_cast<size_t>(f.stride);
 
-    int minTx = tilesX, maxTx = -1, minTy = tilesY, maxTy = -1;
     for (int ty = 0; ty < tilesY; ++ty) {
         uint16_t* life = tileLife.data() + static_cast<size_t>(ty) * tilesX;
         const int y0 = ty << TILE_SHIFT;
@@ -265,20 +275,12 @@ IRect TrailBuffer::PresentAndFade(const Frame& f, int x, int y, bool all) {
                 CopyAndFadeSpan(src, dstBase + row * stride + x0, n, fade);
             }
 
-            minTx = (std::min)(minTx, tx);
-            maxTx = (std::max)(maxTx, runEnd - 1);
-            minTy = (std::min)(minTy, ty);
-            maxTy = ty;
+            damage.Add({ x0, y0, x0 + n, y1 });
             tx = runEnd;
         }
     }
 
-    if (maxTx < 0) return shown;
-    shown.left = x + (minTx << TILE_SHIFT);
-    shown.top = y + (minTy << TILE_SHIFT);
-    shown.right = x + (std::min)((maxTx + 1) << TILE_SHIFT, width);
-    shown.bottom = y + (std::min)((maxTy + 1) << TILE_SHIFT, height);
-    return shown;
+    if (!all) damage.Report(data);
 }
 
 void PixelCanvas::Begin(const Frame& f, int x, int y, int w, int h) {
