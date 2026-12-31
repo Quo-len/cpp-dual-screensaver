@@ -3,6 +3,7 @@ import { Player } from "./player.js";
 import { Settings, buildControls } from "./settings.js";
 
 const HUD_HIDE_MS = 2500;
+const POINTER_JITTER_PX = 4; // a mouse at rest can still report tiny moves
 const $ = (id) => document.getElementById(id);
 
 let catalog = { categories: [], savers: [] };
@@ -10,6 +11,7 @@ let player;
 let settings;
 let category = -1; // -1: all
 let hudTimer = 0;
+let pointer = { x: 0, y: 0 }; // where it was when it last showed the controls
 let galleryScroll = 0;
 
 // Category names come in capitals for the desktop settings window.
@@ -70,8 +72,15 @@ function showHud() {
   $("player").classList.remove("idle");
   clearTimeout(hudTimer);
   hudTimer = setTimeout(() => {
-    if ($("settings").hidden && !$("hud").querySelector(":focus-visible")) $("player").classList.add("idle");
+    // The settings go too, so changes can be watched on the bare saver, but not under the pointer.
+    if (!$("settings").matches(":hover")) $("player").classList.add("idle");
   }, HUD_HIDE_MS);
+}
+
+function onPointerMove({ clientX: x, clientY: y }) {
+  if (Math.hypot(x - pointer.x, y - pointer.y) < POINTER_JITTER_PX) return;
+  pointer = { x, y };
+  showHud();
 }
 
 function showSettings(visible) {
@@ -134,7 +143,9 @@ function route() {
 }
 
 function onKey(event) {
-  if ($("player").hidden || event.ctrlKey || event.metaKey || event.altKey) return;
+  if ($("player").hidden) return;
+  showHud();
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
   if (event.key === "Escape") {
     if (!$("settings").hidden) showSettings(false);
     else location.hash = "";
@@ -167,7 +178,8 @@ function bindControls() {
     fillSettings(player.saver);
     if (player.running) player.restart();
   });
-  for (const type of ["pointermove", "pointerdown", "keydown"]) $("player").addEventListener(type, showHud);
+  $("player").addEventListener("pointermove", onPointerMove);
+  $("player").addEventListener("pointerdown", showHud);
   document.addEventListener("keydown", onKey);
   window.addEventListener("hashchange", route);
 }

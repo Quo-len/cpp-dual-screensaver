@@ -226,7 +226,8 @@ button {
   transition: opacity 0.25s;
 }
 
-.idle .hud {
+.idle .hud,
+.idle .settings {
   opacity: 0;
 }
 
@@ -241,7 +242,8 @@ button {
   pointer-events: auto;
 }
 
-.idle .hud-group {
+.idle .hud-group,
+.idle .settings {
   pointer-events: none;
 }
 
@@ -275,6 +277,7 @@ button {
   border: 1px solid var(--border);
   border-radius: 0.9rem;
   background: rgb(18 20 30 / 0.95);
+  transition: opacity 0.25s;
 }
 
 .settings header {

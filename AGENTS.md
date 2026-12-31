@@ -50,9 +50,12 @@ dual-screensaver/                 # app sources
 ├── platform/sdl/                 # SDL3 host & config UI (Linux/macOS app `dualsaver`)
 ├── platform/macos/               # macOS `.saver` bundle wrapper
 ├── platform/web/                 # browser host: the ds_* functions the page calls, web backends
+├── Version.h                     # the app version, read by the .rc file and CMakeLists.txt
 ├── dual-screensaver.rc           # Win32 resources (UTF-16 LE!): dialogs, icons, RCDATA
 └── dual-screensaver.vcxproj      # MSBuild project, wildcard includes
 web/                              # the web page: plain HTML/CSS/JS, no build step or npm
+packaging/                        # icon drawings (icons/*.svg), Linux and macOS package files
+tools/make_icons.py               # makes every icon file and the web sharing image from packaging/icons
 cmake/EmbedAssets.cmake           # non-Windows asset embedding (.incbin)
 cmake/WebApp.cmake                # Emscripten target, included by the web-release preset
 tests/                            # CTest tests, golden hashes, no_windows.h
@@ -290,4 +293,6 @@ headless benchmark and golden checks.
 - Commit straight to `main`, one verified step per commit.
 - Don't add AI co-author trailers.
 - Don't push unless asked.
+- For a release: set the version in `dual-screensaver/Version.h` (both lines), add it to `releases` in
+  `packaging/linux/io.github.quo_len.DualSaver.metainfo.xml`, then tag `v<version>`.
 - Text files are stored with LF in git, except `dual-screensaver.rc` (UTF-16 LE, CRLF).

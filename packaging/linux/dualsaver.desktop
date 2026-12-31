@@ -1,11 +1,13 @@
 [Desktop Entry]
 Type=Application
 Name=DualSaver
-Comment=44 screensavers in one, fullscreen on every monitor
+GenericName=Screensaver
+Comment=Screensavers for every monitor: simulations, fractals, ASCII art and self-playing retro games
 Exec=dualsaver
 Icon=dualsaver
 Terminal=false
 Categories=Graphics;Amusement;
+Keywords=screensaver;screen saver;animation;matrix;ascii;retro;monitor;
 Actions=Settings;Random;
 
 [Desktop Action Settings]

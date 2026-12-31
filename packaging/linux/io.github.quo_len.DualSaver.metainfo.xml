@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.quo_len.DualSaver</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <name>DualSaver</name>
+  <summary>Screensavers for every monitor</summary>
+  <description>
+    <p>
+      DualSaver fills every connected monitor with procedural animations, ASCII art and arcade games that play
+      themselves. Each display can show a different screensaver, or a random one from the ones you like.
+    </p>
+    <ul>
+      <li>Simulations, fractals, 3D scenes, clocks, seasonal themes and self-playing retro games</li>
+      <li>Settings with a live preview for every screensaver</li>
+      <li>Works by itself or as an XScreenSaver module</li>
+      <li>Drawn entirely in software, so it needs no GPU</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">dualsaver.desktop</launchable>
+  <icon type="stock">dualsaver</icon>
+  <provides>
+    <binary>dualsaver</binary>
+  </provides>
+  <url type="homepage">https://quo-len.github.io/cpp-dual-screensaver/</url>
+  <url type="bugtracker">https://github.com/Quo-len/cpp-dual-screensaver/issues</url>
+  <url type="vcs-browser">https://github.com/Quo-len/cpp-dual-screensaver</url>
+  <developer id="io.github.quo_len">
+    <name>DualSaver</name>
+  </developer>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="1.4.0" date="2027-01-01" />
+    <release version="1.3.0" date="2026-12-30" />
+    <release version="1.2.0" date="2026-11-26" />
+    <release version="1.1.1" date="2026-09-26" />
+    <release version="1.1.0" date="2026-09-25" />
+    <release version="1.0.0" date="2026-09-22" />
+  </releases>
+</component>

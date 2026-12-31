@@ -1,8 +1,10 @@
 [Desktop Entry]
 Type=Application
 Name=DualSaver Settings
+GenericName=Screensaver Settings
 Comment=Choose screensavers and change their settings
 Exec=dualsaver --config
 Icon=dualsaver
 Terminal=false
 Categories=Settings;DesktopSettings;
+Keywords=screensaver;screen saver;preferences;monitor;

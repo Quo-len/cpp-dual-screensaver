@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>DualSaver</title>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" />
+      <stop offset="1" stop-color="#e6e8f4" />
+    </linearGradient>
+    <linearGradient id="left" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8b5cf6" />
+      <stop offset="1" stop-color="#6d28d9" />
+    </linearGradient>
+    <linearGradient id="right" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2dd4bf" />
+      <stop offset="1" stop-color="#0891b2" />
+    </linearGradient>
+  </defs>
+
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="url(#tile)" />
+  <rect x="18" y="18" width="476" height="476" rx="106" fill="none" stroke="#23243a" stroke-opacity="0.14" stroke-width="4" />
+
+  <g fill="#23243a">
+    <rect x="138" y="302" width="28" height="48" />
+    <rect x="346" y="302" width="28" height="48" />
+    <rect x="98" y="346" width="108" height="20" rx="10" />
+    <rect x="306" y="346" width="108" height="20" rx="10" />
+  </g>
+  <rect x="54" y="146" width="196" height="160" rx="22" fill="url(#left)" />
+  <rect x="262" y="146" width="196" height="160" rx="22" fill="url(#right)" />
+
+  <!-- A different saver on each -->
+  <path d="M82 238 q17.5 -48 35 0 t35 0 t35 0 t35 0" fill="none" stroke="#fff" stroke-width="15" stroke-linecap="round" />
+  <g fill="#fff">
+    <circle cx="318" cy="252" r="22" />
+    <circle cx="364" cy="219" r="13" opacity="0.75" />
+    <circle cx="398" cy="195" r="7.5" opacity="0.5" />
+  </g>
+</svg>

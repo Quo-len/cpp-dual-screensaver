@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.21)
-project(DualSaver VERSION 1.3.0 LANGUAGES CXX)
+file(STRINGS dual-screensaver/Version.h version_line REGEX "define DUALSAVER_VERSION ")
+string(REGEX MATCH "[0-9]+\\.[0-9]+\\.[0-9]+" app_version "${version_line}")
+project(DualSaver VERSION ${app_version} LANGUAGES CXX
+    DESCRIPTION "Screensavers for every monitor"
+    HOMEPAGE_URL "https://quo-len.github.io/cpp-dual-screensaver/")
 if(APPLE)
     # Enabled here, before SDL's subproject enables OBJC, so the top level gets both rule sets.
     enable_language(OBJC OBJCXX)
@@ -196,7 +200,7 @@ if(WIN32)
     # The resource compiler reports no dependencies: rebuild the resources when a file they embed
     # changes (the Source saver shows the renderer files, so its golden frames depend on them)
     set_source_files_properties(${SRC}/dual-screensaver.rc PROPERTIES
-        OBJECT_DEPENDS "${RENDERERS};${SRC}/assets/bad_apple.bin")
+        OBJECT_DEPENDS "${RENDERERS};${SRC}/assets/bad_apple.bin;${SRC}/Version.h;${SRC}/dual-screensaver.ico;${SRC}/small.ico")
     set_target_properties(DualScreenSaver PROPERTIES OUTPUT_NAME_DEBUG DualScreenSaver-Debug)
 
     add_custom_command(TARGET DualScreenSaver POST_BUILD
@@ -284,12 +288,14 @@ if(DUALSAVER_SDL)
         target_sources(dualsaver PRIVATE ${MAC_ICON})
         set_target_properties(dualsaver PROPERTIES
             MACOSX_BUNDLE TRUE
+            MACOSX_BUNDLE_INFO_PLIST ${CMAKE_SOURCE_DIR}/packaging/macos/App-Info.plist.in
             OUTPUT_NAME DualSaver
             MACOSX_BUNDLE_BUNDLE_NAME DualSaver
             MACOSX_BUNDLE_GUI_IDENTIFIER io.github.dualsaver.app
             MACOSX_BUNDLE_ICON_FILE DualSaver.icns
             MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
-            MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION})
+            MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
+            MACOSX_BUNDLE_COPYRIGHT "Copyright (c) 2026 DualSaver")
 
         add_library(DualSaverSaver MODULE ${SRC}/platform/macos/DualSaverView.mm ${PORTABLE_CORE_SOURCES} ${MAC_ICON})
         set_target_properties(DualSaverSaver PROPERTIES
@@ -301,7 +307,8 @@ if(DUALSAVER_SDL)
             MACOSX_BUNDLE_GUI_IDENTIFIER io.github.dualsaver.saver
             MACOSX_BUNDLE_ICON_FILE DualSaver.icns
             MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
-            MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION})
+            MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
+            MACOSX_BUNDLE_COPYRIGHT "Copyright (c) 2026 DualSaver")
         target_include_directories(DualSaverSaver PRIVATE ${SRC} ${SRC}/core ${SRC}/gfx ${SRC}/utils ${SRC}/assets ${stb_SOURCE_DIR})
         target_link_libraries(DualSaverSaver PRIVATE dualsaver_platform "-framework ScreenSaver" "-framework Cocoa")
         target_compile_options(DualSaverSaver PRIVATE -Wall -Wextra $<$<CONFIG:Release>:-O2 -ffast-math>
@@ -326,12 +333,21 @@ if(DUALSAVER_SDL)
             file(CREATE_LINK ../../${CMAKE_INSTALL_BINDIR}/dualsaver \"\${dir}/dualsaver\" SYMBOLIC)")
         install(FILES packaging/linux/dualsaver.desktop packaging/linux/dualsaver-settings.desktop
             DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-        install(FILES packaging/dualsaver.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps)
+        install(FILES packaging/linux/io.github.quo_len.DualSaver.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
+        foreach(size 48 128 256 512)
+            install(FILES packaging/icons/dualsaver-${size}.png RENAME dualsaver.png
+                DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps)
+            list(APPEND icon_dirs /usr/share/icons/hicolor/${size}x${size} /usr/share/icons/hicolor/${size}x${size}/apps)
+        endforeach()
+        install(FILES packaging/icons/app.svg RENAME dualsaver.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
         install(FILES README.md ${SRC}/assets/fonts/LICENSE-DejaVu.txt ${SRC}/assets/fonts/LICENSE-MPLUS.txt DESTINATION ${CMAKE_INSTALL_DOCDIR})
 
         set(CPACK_PACKAGE_NAME dualsaver)
         set(CPACK_PACKAGE_VENDOR DualSaver)
-        set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "44 screensavers in one, fullscreen on every monitor")
+        set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "${PROJECT_DESCRIPTION}")
+        set(CPACK_PACKAGE_DESCRIPTION "DualSaver fills every connected monitor with procedural animations, ASCII art and
+arcade games that play themselves. Each display can show a different one. It works by itself or as an XScreenSaver
+module, has a settings window with live previews and needs no GPU.")
         set(CPACK_PACKAGE_CONTACT "DualSaver maintainers")
         set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
         set(CPACK_GENERATOR "DEB;RPM;TGZ" CACHE STRING "")
@@ -342,8 +358,8 @@ if(DUALSAVER_SDL)
         set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
         set(CPACK_RPM_PACKAGE_GROUP "Amusements/Graphics")
         set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION /usr/libexec /usr/share/applications
-            /usr/share/icons /usr/share/icons/hicolor /usr/share/icons/hicolor/256x256
-            /usr/share/icons/hicolor/256x256/apps /usr/share/xscreensaver /usr/share/xscreensaver/config)
+            /usr/share/icons /usr/share/icons/hicolor ${icon_dirs} /usr/share/icons/hicolor/scalable
+            /usr/share/icons/hicolor/scalable/apps /usr/share/metainfo /usr/share/xscreensaver /usr/share/xscreensaver/config)
         include(CPack)
     endif()
 

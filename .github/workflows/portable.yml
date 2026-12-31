@@ -66,7 +66,23 @@ jobs:
           git diff --stat tests/golden/windows.txt
 
       - name: Test
+        id: test
         run: ctest --test-dir build -C Release --output-on-failure
+
+      # For accepting intended changes without a Linux machine: the mismatching frames and a
+      # linux.txt with this build's hashes.
+      - name: Record Linux golden frames
+        if: failure() && steps.test.outcome == 'failure' && runner.os == 'Linux'
+        run: build/dualsaver --golden tests/golden/linux.txt --update
+
+      - name: Upload Linux golden frames
+        if: failure() && steps.test.outcome == 'failure' && runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-Linux
+          path: |
+            tests/golden/linux.txt
+            build/golden_diff/
 
       - name: Benchmark
         if: runner.os != 'Windows'

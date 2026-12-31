@@ -285,7 +285,7 @@ std::string XScreenSaverConfig() {
     }
     xml += "  </select>\n\n"
            "  <_description>\n"
-           "44 screensavers in one: simulations, fractals, retro games and ASCII art.\n"
+           "Screensavers for every monitor: simulations, fractals, retro games and ASCII art.\n"
            "Settings for each saver are changed with \"dualsaver --config\".\n"
            "  </_description>\n"
            "</screensaver>\n";

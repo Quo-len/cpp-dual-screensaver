@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630">
+  <title>DualSaver</title>
+  <defs>
+    <radialGradient id="back" cx="0.27" cy="0.5" r="0.8">
+      <stop offset="0" stop-color="#2b2358" />
+      <stop offset="1" stop-color="#0d0e15" />
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#back)" />
+  <!-- make_icons.py puts app.svg on the left -->
+  <g font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" fill="#fff">
+    <text x="585" y="285" font-size="104" font-weight="700">DualSaver</text>
+    <text x="590" y="352" font-size="36" fill="#c9c6e0">Screensavers for every monitor</text>
+    <text x="590" y="410" font-size="29" fill="#5eead4">Windows · Linux · macOS · your browser</text>
+  </g>
+</svg>
