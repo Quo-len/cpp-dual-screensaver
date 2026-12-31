@@ -2,6 +2,7 @@
 #include "ScreenData.h"
 #include "PixelCanvas.h"
 #include "GlyphAtlas.h"
+#include "CellDamage.h"
 #include "../settings/FireSettings.h"
 #include <algorithm>
 #include "Random.h"
@@ -13,7 +14,8 @@ struct FireState {
     std::vector<int> nextGrid;
     GlyphAtlas atlas;
     FontSpec atlasFont;
-    PixelCanvas canvas;
+    std::vector<uint8_t> cells, lastCells; // heat, with all levels that look the same made equal
+    CellDamage damage;
     float stepAccum = 0.0f;
 };
 
@@ -86,25 +88,25 @@ void RenderFire(const Frame& frame, ScreenData* data) {
         state.atlas.Build(data->termFont, L' ', 95);
         state.atlasFont = data->termFont;
     }
-    state.canvas.Begin(frame, 0, 0, width, height);
 
+    state.cells.assign(size, 0);
     for (int i = 0; i < size - 1; i++) {
-        int heat = state.grid[i];
-
-        uint32_t color;
-        if (heat > 15) color = 0x638FBD;
-        else if (heat > 9) color = 0xFFFF55;
-        else if (heat > 4) color = 0xFF5555;
-        else color = 0x808080;
-
-        int charIdx = (heat > 9) ? 9 : heat;
-        char c = chars[charIdx];
-
-        if (c != ' ') {
-            state.atlas.Draw(state.canvas, (i % state.width) * cWidth, (i / state.width) * cHeight, c - ' ', color);
-        }
+        const int heat = state.grid[i];
+        state.cells[i] = static_cast<uint8_t>(heat > 15 ? 11 : (std::min)(heat, 10));
     }
 
+    const CellDamage::Layout layout = { 0, 0, cWidth, cHeight, widthInChars, heightInChars,
+                                        state.atlas.ReachX(cWidth), state.atlas.ReachY(cHeight) };
+    state.damage.Draw(frame, *data, layout, state.cells, state.lastCells, 0x000000,
+        [&](PixelCanvas& canvas, int x, int y, uint8_t heat) {
+            if (heat == 0) return;
+            uint32_t color;
+            if (heat > 10) color = 0x638FBD;
+            else if (heat > 9) color = 0xFFFF55;
+            else if (heat > 4) color = 0xFF5555;
+            else color = 0x808080;
+            state.atlas.Draw(canvas, x, y, chars[heat < 9 ? heat : 9] - ' ', color);
+        });
 }
 
 REGISTER_SCREENSAVER(
@@ -114,7 +116,7 @@ REGISTER_SCREENSAVER(
     { "fire", "flame" },
     WRAP_FRAME(RenderFire),
     GetFireSettings(),
-    false,
+    true,
     false,
     &g_FireTransparent
 );

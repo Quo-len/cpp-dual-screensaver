@@ -5,6 +5,7 @@
 #include "PixelCanvas.h"
 #include "settings/BonsaiSettings.h"
 #include "GlyphAtlas.h"
+#include "CellDamage.h"
 #include <vector>
 #include <cmath>
 #include <cstdlib>
@@ -44,6 +45,7 @@ static const ColorRef PAL_GINKGO[] = {
 
 static const char BRANCH_CHARS[] = "~;:=";
 static const char LEAF_CHARS[]   = "&%#@";
+static const char PETAL_CHARS[]  = { '*', '.', '~', '+' };
 
 // Math Helpers matching Python random.normalvariate and uniform
 static float RandNormal(float mean, float stdDev) {
@@ -93,6 +95,16 @@ static ColorRef GetLeafColor(int theme) {
 struct BonsaiCell {
     char ch = ' ';
     ColorRef color = 0;
+    bool operator==(const BonsaiCell&) const = default;
+};
+
+// What one character cell of the screen shows.
+struct BonsaiScreenCell {
+    BonsaiCell tree;
+    // Color of the petals here for each of PETAL_CHARS. Glyphs drawn over each other keep the
+    // brighter value per channel, so equal petals look like one with the brighter channels of all.
+    ColorRef petals[4] = {};
+    bool operator==(const BonsaiScreenCell&) const = default;
 };
 
 struct BonsaiDrawCell {
@@ -106,7 +118,7 @@ struct BonsaiPetal {
     float x, y;
     float vx, vy;
     float phase;
-    char ch;
+    int glyph; // index in PETAL_CHARS
     ColorRef color;
 };
 
@@ -135,7 +147,8 @@ struct BonsaiState {
     std::vector<IPoint> leaves;
     GlyphAtlas atlas;
     FontSpec atlasFont;
-    PixelCanvas canvas;
+    std::vector<BonsaiScreenCell> screen, lastScreen;
+    CellDamage damage;
 };
 
 // Generator Context for procedural Python tree models
@@ -628,6 +641,10 @@ static void StartNewBonsai(BonsaiState& s, int cols, int rows, bool isPrimary) {
     s.initialized = true;
 }
 
+static ColorRef BrighterChannels(ColorRef a, ColorRef b) {
+    return (std::max)(a & 0x0000FF, b & 0x0000FF) | (std::max)(a & 0x00FF00, b & 0x00FF00) | (std::max)(a & 0xFF0000, b & 0xFF0000);
+}
+
 void RenderBonsai(const Frame& frame, ScreenData* data) {
     const int width = frame.width;
     const int height = frame.height;
@@ -712,8 +729,7 @@ void RenderBonsai(const Frame& frame, ScreenData* data) {
             p.vx = 0.20f + (float)(Rand() % 25) / 100.0f;
             p.vy = 0.20f + (float)(Rand() % 20) / 100.0f;
             p.phase = (float)(Rand() % 628) / 100.0f;
-            static const char PETAL_CHARS[] = { '*', '.', '~', '+' };
-            p.ch = PETAL_CHARS[Rand() % 4];
+            p.glyph = Rand() % 4;
             p.color = s.grid[leaf.y * cols + leaf.x].color;
             s.petals.push_back(p);
         }
@@ -758,25 +774,28 @@ void RenderBonsai(const Frame& frame, ScreenData* data) {
         return ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF);
     };
 
-    s.canvas.Begin(frame, 0, 0, width, height);
-
+    s.screen.assign(static_cast<size_t>(screenCols) * screenRows, BonsaiScreenCell());
     for (int y = 0; y < rows; ++y) {
-        const int py = (offsetY + y) * cH + baseY;
-        for (int x = 0; x < cols; ++x) {
-            const BonsaiCell& cell = s.grid[y * cols + x];
-            if (cell.ch == ' ') continue;
-            s.atlas.Draw(s.canvas, (offsetX + x) * cW, py, cell.ch - ' ', toRgb(cell.color));
-        }
+        BonsaiScreenCell* line = &s.screen[static_cast<size_t>(offsetY + y) * screenCols + offsetX];
+        for (int x = 0; x < cols; ++x) line[x].tree = s.grid[y * cols + x];
     }
-
     for (const auto& p : s.petals) {
         int screenX = offsetX + (int)p.x;
         int screenY = offsetY + (int)p.y;
-        if (screenX >= 0 && screenX < screenCols && screenY >= 0 && screenY < screenRows && p.ch != ' ') {
-            s.atlas.Draw(s.canvas, screenX * cW, screenY * cH + baseY, p.ch - ' ', toRgb(p.color));
+        if (screenX >= 0 && screenX < screenCols && screenY >= 0 && screenY < screenRows) {
+            ColorRef& shown = s.screen[static_cast<size_t>(screenY) * screenCols + screenX].petals[p.glyph];
+            shown = BrighterChannels(shown, p.color);
         }
     }
 
+    const CellDamage::Layout layout = { 0, baseY, cW, cH, screenCols, screenRows, s.atlas.ReachX(cW), s.atlas.ReachY(cH) };
+    s.damage.Draw(frame, *data, layout, s.screen, s.lastScreen, 0x000000,
+        [&](PixelCanvas& canvas, int x, int y, const BonsaiScreenCell& cell) {
+            if (cell.tree.ch != ' ') s.atlas.Draw(canvas, x, y, cell.tree.ch - ' ', toRgb(cell.tree.color));
+            for (int i = 0; i < 4; ++i) {
+                if (cell.petals[i] != 0) s.atlas.Draw(canvas, x, y, PETAL_CHARS[i] - ' ', toRgb(cell.petals[i]));
+            }
+        });
 }
 
 REGISTER_SCREENSAVER(
@@ -786,7 +805,7 @@ REGISTER_SCREENSAVER(
     { "cbonsai", "bonsai", "tree" },
     WRAP_FRAME(RenderBonsai),
     GetBonsaiSettings(),
-    false,
+    true,
     false,
     &g_BonsaiTransparent,
     OverlayKey::Outline

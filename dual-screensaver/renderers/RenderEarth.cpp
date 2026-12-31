@@ -6,17 +6,47 @@
 #include "../settings/EarthSettings.h"
 #include "ColorTheme.h"
 #include "GlyphAtlas.h"
+#include "CellDamage.h"
 #include <math.h>
 #include <vector>
 
+// Where a character cell lies on the globe.
+struct EarthPoint {
+    float lon;
+    int mapY; // row of the map, -1 beside the globe
+};
+
 struct EarthState {
     float angle = 0.0f;
-    std::vector<char> b;
+    int W = 0, H = 0;
+    std::vector<EarthPoint> globe;
+    std::vector<uint32_t> cells, lastCells; // character << 24 | color, 0 around the globe
     GlyphAtlas atlas;
     FontSpec atlasFont;
     CenteredTextBlock layout;
-    PixelCanvas canvas;
+    CellDamage damage;
 };
+
+static void MapGlobe(std::vector<EarthPoint>& globe, int W, int H) {
+    globe.assign(static_cast<size_t>(W) * H, { 0.0f, -1 });
+
+    float R_x = (std::min)(W / 2.0f, H * 1.0f) * 0.9f;
+    float R_y = R_x * 0.5f;
+
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++) {
+            float nx = (x - W / 2.0f) / R_x;
+            float ny = (y - H / 2.0f) / R_y;
+            float d2 = nx * nx + ny * ny;
+            if (d2 > 1.0f) continue;
+
+            float v = (asinf(ny) + 3.14159f / 2.0f) / 3.14159f;
+            if (v < 0.0f) v = 0.0f;
+            if (v > 0.999f) v = 0.999f;
+            globe[y * W + x] = { atan2f(nx, sqrtf(1.0f - d2)), (int)(v * 34) % 34 };
+        }
+    }
+}
 
 void RenderEarth(const Frame& frame, ScreenData* data) {
     const int width = frame.width;
@@ -30,11 +60,12 @@ void RenderEarth(const Frame& frame, ScreenData* data) {
     if (W <= 0) W = 1;
     if (H <= 0) H = 1;
 
-    std::vector<char>& b = state.b;
-    b.assign(W * H, ' ');
-
-    float R_x = (std::min)(W / 2.0f, H * 1.0f) * 0.9f;
-    float R_y = R_x * 0.5f;
+    if (state.W != W || state.H != H) {
+        state.W = W;
+        state.H = H;
+        MapGlobe(state.globe, W, H);
+    }
+    state.cells.assign(static_cast<size_t>(W) * H, 0);
 
     const char* earth_map[34] = {
         "............................................................................................................................................",
@@ -73,33 +104,16 @@ void RenderEarth(const Frame& frame, ScreenData* data) {
         "..........+++++++++++++++++++++++++++++++..........+....+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++......."
     };
 
-    for (int y = 0; y < H; y++) {
-        for (int x = 0; x < W; x++) {
-            float cx = (x - W / 2.0f);
-            float cy = (y - H / 2.0f);
+    const uint32_t landCol = (g_EarthTheme == COLOR_THEME_DEFAULT) ? 0x00FF00 : GetColorThemeBase(g_EarthTheme, 0x00FF00);
+    const uint32_t seaCol  = (g_EarthTheme == COLOR_THEME_DEFAULT) ? 0x00FF00 : ScaleColorTheme(g_EarthTheme, 145, 0x00FF00);
+    for (size_t i = 0; i < state.globe.size(); i++) {
+        const EarthPoint& point = state.globe[i];
+        if (point.mapY < 0) continue;
 
-            float nx = cx / R_x;
-            float ny = cy / R_y;
-            float d2 = nx * nx + ny * ny;
-
-            if (d2 <= 1.0f) {
-                float nz = sqrtf(1.0f - d2);
-                float lat = asinf(ny);
-                float lon = atan2f(nx, nz) + state.angle;
-
-                float u = (lon + 3.14159f) / (2.0f * 3.14159f);
-                float v = (lat + 3.14159f / 2.0f) / 3.14159f;
-
-                u = u - floorf(u);
-                if (v < 0.0f) v = 0.0f;
-                if (v > 0.999f) v = 0.999f;
-
-                int map_x = (int)(u * 140) % 140;
-                int map_y = (int)(v * 34) % 34;
-
-                b[y * W + x] = earth_map[map_y][map_x];
-            }
-        }
+        float u = (point.lon + state.angle + 3.14159f) / (2.0f * 3.14159f);
+        u = u - floorf(u);
+        const char c = earth_map[point.mapY][(int)(u * 140) % 140];
+        state.cells[i] = static_cast<uint32_t>(c) << 24 | (c == '+' ? landCol : seaCol);
     }
 
     if (state.atlasFont != data->termFont) {
@@ -107,20 +121,13 @@ void RenderEarth(const Frame& frame, ScreenData* data) {
         state.atlasFont = data->termFont;
     }
     state.layout.Update(data->termFont, frame.Bounds(), W, H);
-    state.canvas.Begin(frame, 0, 0, width, height);
 
-    const int charW = fm.charWidth;
-    const int charH = fm.height;
-    const uint32_t landCol = (g_EarthTheme == COLOR_THEME_DEFAULT) ? 0x00FF00 : GetColorThemeBase(g_EarthTheme, 0x00FF00);
-    const uint32_t seaCol  = (g_EarthTheme == COLOR_THEME_DEFAULT) ? 0x00FF00 : ScaleColorTheme(g_EarthTheme, 145, 0x00FF00);
-    for (int y = 0; y < H; y++) {
-        for (int x = 0; x < W; x++) {
-            char c = b[y * W + x];
-            if (c == ' ') continue;
-            uint32_t col = (c == '+') ? landCol : seaCol;
-            state.atlas.Draw(state.canvas, state.layout.x + x * charW, state.layout.y + y * charH, c - ' ', col);
-        }
-    }
+    const CellDamage::Layout layout = { state.layout.x, state.layout.y, fm.charWidth, fm.height, W, H,
+                                        state.atlas.ReachX(fm.charWidth), state.atlas.ReachY(fm.height) };
+    state.damage.Draw(frame, *data, layout, state.cells, state.lastCells, 0x000000,
+        [&](PixelCanvas& canvas, int x, int y, uint32_t cell) {
+            if (cell != 0) state.atlas.Draw(canvas, x, y, static_cast<int>(cell >> 24) - ' ', cell & 0x00FFFFFF);
+        });
 
     state.angle += g_EarthSpeed;
 }
@@ -131,5 +138,6 @@ REGISTER_SCREENSAVER(
     "earth",
     { "earth" },
     WRAP_FRAME(RenderEarth),
-    GetEarthSettings()
+    GetEarthSettings(),
+    true
 );

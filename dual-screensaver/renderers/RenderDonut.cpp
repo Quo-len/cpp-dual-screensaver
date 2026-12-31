@@ -2,6 +2,7 @@
 #include "ScreenData.h"
 #include "PixelCanvas.h"
 #include "GlyphAtlas.h"
+#include "CellDamage.h"
 #include "../settings/DonutSettings.h"
 #include <math.h>
 #include <vector>
@@ -15,12 +16,12 @@ struct DonutState {
 
     // Per-frame scratch buffers, reused between frames
     std::vector<float> z;
-    std::vector<char> b;
+    std::vector<char> b, lastB;
 
     GlyphAtlas atlas;
     FontSpec atlasFont;
     CenteredTextBlock layout;
-    PixelCanvas canvas;
+    CellDamage damage;
 };
 
 static void BuildSweepTable(float step, std::vector<float>& sins, std::vector<float>& coss) {
@@ -90,16 +91,13 @@ void RenderDonut(const Frame& frame, ScreenData* data) {
         state.atlasFont = data->termFont;
     }
     state.layout.Update(data->termFont, frame.Bounds(), W, H);
-    state.canvas.Begin(frame, 0, 0, width, height);
 
-    // Blank cells are background either way
-    for (int row = 0; row < H; row++) {
-        const char* line = &b[row * W];
-        const int y = state.layout.y + row * fm.height;
-        for (int col = 0; col < W; col++) {
-            if (line[col] != ' ') state.atlas.Draw(state.canvas, state.layout.x + col * fm.charWidth, y, line[col] - ' ', 0x00FF00);
-        }
-    }
+    const CellDamage::Layout layout = { state.layout.x, state.layout.y, fm.charWidth, fm.height, W, H,
+                                        state.atlas.ReachX(fm.charWidth), state.atlas.ReachY(fm.height) };
+    state.damage.Draw(frame, *data, layout, b, state.lastB, 0x000000,
+        [&](PixelCanvas& canvas, int x, int y, char c) {
+            if (c != ' ') state.atlas.Draw(canvas, x, y, c - ' ', 0x00FF00);
+        });
 
     state.A += g_ASpeed;
     state.B += g_BSpeed;
@@ -111,5 +109,6 @@ REGISTER_SCREENSAVER(
     "donut",
     { "donut" },
     WRAP_FRAME(RenderDonut),
-    GetDonutSettings()
+    GetDonutSettings(),
+    true
 );

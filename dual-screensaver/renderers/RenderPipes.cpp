@@ -3,6 +3,7 @@
 #include "ScreenData.h"
 #include "PixelCanvas.h"
 #include "GlyphAtlas.h"
+#include "CellDamage.h"
 #include "Random.h"
 #include "../settings/PipesSettings.h"
 
@@ -37,6 +38,7 @@ static const uint32_t PALETTE[] = {
     0xFFA000, 0xA0FF50,
 };
 static const int PAL_SIZE = 8;
+static const int SHADOW_OFFSET = 2;
 
 struct PipesState {
     std::vector<int> pipeHeads;
@@ -44,12 +46,15 @@ struct PipesState {
     std::vector<uint32_t> pipeColors;
     GlyphAtlas atlas;
     FontSpec atlasFont;
-    PixelCanvas canvas;
+    std::vector<uint32_t> cells, lastCells; // pipe piece << 24 | color
+    CellDamage damage;
 };
 
 static void spawnPipe(PipesState& state, int cols, int rows) {
     if ((int)state.pipeHeads.size() >= 7) return;
-    state.pipeHeads.push_back((Rand() % rows) * cols + (Rand() % cols));
+    const int y = Rand() % rows;
+    const int x = Rand() % cols;
+    state.pipeHeads.push_back(y * cols + x);
     state.pipeDirs.push_back(Rand() % 4);
     state.pipeColors.push_back(PALETTE[Rand() % PAL_SIZE]);
 }
@@ -139,7 +144,9 @@ void RenderPipes(const Frame& frame, ScreenData* data) {
 
             // If out of bounds, teleport pipe to new random start
             if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) {
-                state.pipeHeads[p] = (Rand() % rows) * cols + (Rand() % cols);
+                nx = Rand() % cols;
+                ny = Rand() % rows;
+                state.pipeHeads[p] = ny * cols + nx;
                 state.pipeDirs[p]  = Rand() % 4;
                 state.pipeColors[p] = PALETTE[Rand() % PAL_SIZE];
             } else {
@@ -157,28 +164,22 @@ void RenderPipes(const Frame& frame, ScreenData* data) {
         state.atlasFont = data->termFont;
     }
 
-    state.canvas.Begin(frame, 0, 0, width, height);
-
-    // Pass 1: Draw drop shadows for depth
-    for (int y = 0; y < rows; y++) {
-        for (int x = 0; x < cols; x++) {
-            unsigned char ct = data->grid[y * cols + x];
-            if (ct == 0) continue;
-            state.atlas.Draw(state.canvas, x * cw + 2, y * ch + 2, PIPE_CHARS[ct] - L'\x2550', 0x1E1E1E);
-        }
+    state.cells.resize(data->grid.size());
+    for (size_t i = 0; i < state.cells.size(); i++) {
+        state.cells[i] = static_cast<uint32_t>(data->grid[i]) << 24 | data->pixels[i];
     }
 
-    // Pass 2: Draw the actual pipes
-    for (int y = 0; y < rows; y++) {
-        for (int x = 0; x < cols; x++) {
-            int idx = y * cols + x;
-            unsigned char ct = data->grid[idx];
-            if (ct == 0) continue;
-            state.atlas.Draw(state.canvas, x * cw, y * ch, PIPE_CHARS[ct] - L'\x2550', data->pixels[idx]);
-        }
-    }
-
+    const CellDamage::Layout layout = { 0, 0, cw, ch, cols, rows,
+                                        state.atlas.ReachX(cw) + SHADOW_OFFSET, state.atlas.ReachY(ch) + SHADOW_OFFSET };
+    state.damage.Draw(frame, *data, layout, state.cells, state.lastCells, 0x000000,
+        [&](PixelCanvas& canvas, int x, int y, uint32_t cell) {
+            const uint32_t ct = cell >> 24;
+            if (ct == 0) return;
+            const int glyph = PIPE_CHARS[ct] - L'\x2550';
+            state.atlas.Draw(canvas, x + SHADOW_OFFSET, y + SHADOW_OFFSET, glyph, 0x1E1E1E);
+            state.atlas.Draw(canvas, x, y, glyph, cell & 0x00FFFFFF);
+        });
 }
 
 REGISTER_SCREENSAVER(17, L"Pipes", "pipes", { "pipes" }, WRAP_FRAME(RenderPipes), GetPipesSettings(),
-                     false, false, &g_PipesTransparent, OverlayKey::Solid);
+                     true, false, &g_PipesTransparent, OverlayKey::Solid);
