@@ -3,6 +3,7 @@
 #include "dual-screensaver.h"
 #include "SystemMetrics.h"
 #include "BackBuffer.h"
+#include "DamageCheck.h"
 #include "PixelCanvas.h"
 
 #include <iostream>
@@ -511,6 +512,8 @@ int RunGolden(const std::wstring& file, bool update, const std::vector<int>& mod
 
 		ClearFrame(ctx.frame, ctx.frame.Bounds());
 		std::string hashes;
+		DamageCheck damage;
+		int unreported = 0; // the first frame with changes that the saver did not report
 		const int lastFrame = GOLDEN_FRAMES[std::size(GOLDEN_FRAMES) - 1];
 		for (int f = 1; f <= lastFrame; ++f) {
 			SetTestClock(true, GOLDEN_CLOCK_START + static_cast<uint64_t>(f) * 33);
@@ -521,6 +524,7 @@ int RunGolden(const std::wstring& file, bool update, const std::vector<int>& mod
 			data->BeginFrameDamage();
 			ScreensaverRegistry::Execute(mode, ctx);
 			data->fullRedraw = false;
+			if (!damage.Present(ctx.frame, *data, def->transparent) && unreported == 0) unreported = f;
 
 			if (std::find(std::begin(GOLDEN_FRAMES), std::end(GOLDEN_FRAMES), f) == std::end(GOLDEN_FRAMES)) continue;
 			int w = 0, h = 0;
@@ -543,10 +547,12 @@ int RunGolden(const std::wstring& file, bool update, const std::vector<int>& mod
 		++checked;
 		out << mode << " " << hashes << "\n";
 		if (!update) {
-			const bool ok = expected[std::to_string(mode)] == hashes;
+			const bool ok = expected[std::to_string(mode)] == hashes && unreported == 0;
 			if (!ok) ++fails;
 			std::cout << (ok ? "  ok    " : "  FAIL  ") << mode << "  ";
-			std::wcout << g_modeNames[mode] << L"\n";
+			std::wcout << g_modeNames[mode];
+			if (unreported > 0) std::cout << ": unreported change in frame " << unreported;
+			std::cout << "\n";
 		}
 	}
 	SetTestClock(false);

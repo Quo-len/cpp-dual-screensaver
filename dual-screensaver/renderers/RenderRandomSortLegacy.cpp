@@ -1,5 +1,8 @@
 #include "ScreensaverRegistry.h"
+#include <cstdint>
 #include <cstdio>
+#include <cstring>
+#include <string>
 #include "ScreenData.h"
 #include "PixelCanvas.h"
 #include "GlyphAtlas.h"
@@ -9,6 +12,12 @@
 #include "Random.h"
 
 namespace RandomSortLegacy {
+
+struct Bar {
+    IRect rect;
+    uint32_t color = 0;
+    bool operator==(const Bar&) const = default;
+};
 
 struct SortStateLegacy {
     std::vector<int> sortArray;
@@ -31,6 +40,10 @@ struct SortStateLegacy {
     int sortExp = 1;
     long long sortComparisons = 0;
     long long sortSwaps = 0;
+    std::vector<Bar> bars;
+    std::vector<Bar> lastBars;
+    std::string lastText;
+    std::vector<IRect> places;
 };
 
 void RenderRandomSortLegacy(const Frame& frame, ScreenData* data) {
@@ -313,9 +326,7 @@ void RenderRandomSortLegacy(const Frame& frame, ScreenData* data) {
     double barWidthDouble = (double)width / numItems;
     int maxBarHeight = height - 150;
 
-    PixelCanvas canvas;
-    canvas.Begin(frame, 0, 0, width, height);
-
+    state.bars.clear();
     for (int i = 0; i < numItems; i++) {
         uint32_t color = 0xC8C8C8;
         if (state.sortState == 1 && (i == state.sortRed1 || i == state.sortRed2)) color = 0xFF3232;
@@ -331,7 +342,7 @@ void RenderRandomSortLegacy(const Frame& frame, ScreenData* data) {
             right -= 1;
         }
 
-        canvas.FillRect(left, height - barH, right - left, barH, color);
+        state.bars.push_back({ { left, height - barH, right, height }, color });
     }
 
     if (state.atlasFont != data->termFont) {
@@ -347,7 +358,48 @@ void RenderRandomSortLegacy(const Frame& frame, ScreenData* data) {
         state.sortComparisons);
 
     const FontMetrics fm = MeasureFont(data->termFont);
-    state.atlas.DrawString(canvas, (width - (int)strlen(txt) * fm.charWidth) / 2, 30, txt, 0x969696);
+    const int textX = (width - (int)strlen(txt) * fm.charWidth) / 2;
+    const int textY = 30;
+
+    // The parts of the frame that differ from the last one, joined where bars are neighbors.
+    state.places.clear();
+    if (data->fullRedraw || state.lastBars.size() != state.bars.size()) {
+        state.places.push_back(frame.Bounds());
+    } else {
+        IRect run;
+        for (int i = 0; i < numItems; i++) {
+            if (state.bars[i] == state.lastBars[i]) {
+                if (!run.Empty()) state.places.push_back(run);
+                run = {};
+                continue;
+            }
+            run = UnionRects(run, UnionRects(state.bars[i].rect, state.lastBars[i].rect));
+        }
+        if (!run.Empty()) state.places.push_back(run);
+        if (state.lastText != txt) {
+            const int chars = (int)(std::max)(strlen(txt), state.lastText.size());
+            const int x = (width - chars * fm.charWidth) / 2;
+            const int reachX = state.atlas.ReachX(fm.charWidth);
+            const int reachY = state.atlas.ReachY(fm.height);
+            state.places.push_back({ x - reachX, textY - reachY, x + chars * fm.charWidth + reachX, textY + fm.height + reachY });
+        }
+        data->MarkClean();
+    }
+    state.lastBars = state.bars;
+    state.lastText = txt;
+
+    for (const IRect& place : state.places) {
+        const IRect r = IntersectRects(place, frame.Bounds());
+        if (r.Empty()) continue;
+        data->MarkDirty(r);
+        ClearFrame(frame, r);
+        PixelCanvas canvas;
+        canvas.Begin(frame, r.left, r.top, r.right - r.left, r.bottom - r.top);
+        for (const Bar& bar : state.bars) {
+            canvas.FillRect(bar.rect.left - r.left, bar.rect.top - r.top, bar.rect.right - bar.rect.left, bar.rect.bottom - bar.rect.top, bar.color);
+        }
+        state.atlas.DrawString(canvas, textX - r.left, textY - r.top, txt, 0x969696);
+    }
 }
 
 } // namespace RandomSortLegacy
@@ -359,5 +411,6 @@ REGISTER_SCREENSAVER(
     "sort-legacy",
     { "sort-legacy", "legacy-sort", "sort-old" },
     WRAP_FRAME(RandomSortLegacy::RenderRandomSortLegacy),
-    GetSortSettings()
+    GetSortSettings(),
+    true
 );

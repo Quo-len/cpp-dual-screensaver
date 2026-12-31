@@ -56,7 +56,7 @@ void KeyOutBlack(const Frame& f, const IRect& r, OverlayKey key);
 
 struct ScreenData;
 
-// Lets a transparent saver redraw only what changed. Each frame the saver adds the bounding
+// Lets a transparent saver, or one that draws a few shapes on black, redraw only what changed. Each frame the saver adds the bounding
 // box of every item it is about to draw, calls Begin(), then draws every item as usual.
 // Register the saver with skipsClear so the host keeps the frame between calls.
 class OverlayDamage {

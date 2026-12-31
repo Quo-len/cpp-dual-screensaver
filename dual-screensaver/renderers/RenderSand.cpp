@@ -1,6 +1,7 @@
 #include "ScreensaverRegistry.h"
 #include "ScreenData.h"
 #include "PixelCanvas.h"
+#include "TileDamage.h"
 #include "ColorTheme.h"
 #include "../settings/SandSettings.h"
 #include <algorithm>
@@ -27,6 +28,8 @@ struct SandState {
     std::vector<uint8_t> type;
     std::vector<uint8_t> life;    // fire lifetime
     std::vector<uint32_t> color;
+    std::vector<uint32_t> painted; // what each cell shows in the frame, 0 when empty
+    bool hasFire = false;
     std::vector<uint8_t> moved;   // frame stamp, so a cell moves once per frame
     uint8_t stamp = 1;
     std::vector<Emitter> emitters;
@@ -34,7 +37,7 @@ struct SandState {
     int capacity = 1;
     int frame = 0;
     int theme = -1;
-    PixelCanvas canvas;
+    TileDamage damage;
 };
 
 static uint32_t Jitter(uint32_t rgb, int amount) {
@@ -78,6 +81,7 @@ static void Reset(SandState& s) {
     s.life.assign(n, 0);
     s.color.assign(n, 0);
     s.moved.assign(n, 0);
+    s.hasFire = false;
     s.filled = 0;
     s.frame = 0;
     s.theme = g_SandTheme;
@@ -137,6 +141,7 @@ static void Spawn(SandState& s, int x, int y, Cell material) {
     if (s.type[idx] != EMPTY) return;
     s.type[idx] = material;
     if (material == FIRE) {
+        s.hasFire = true;
         s.life[idx] = static_cast<uint8_t>(18 + Rand() % 14);
         s.color[idx] = FireColor(s.life[idx]);
         return;
@@ -177,6 +182,8 @@ static void Step(SandState& s) {
     }
 
     // Fire rises and burns out; water puts it out.
+    if (!s.hasFire) return;
+    s.hasFire = false;
     for (int y = 1; y < s.gh; ++y) {
         for (int x = 0; x < gw; ++x) {
             const size_t idx = static_cast<size_t>(y) * gw + x;
@@ -186,6 +193,7 @@ static void Step(SandState& s) {
                 s.type[idx] = EMPTY;
                 continue;
             }
+            s.hasFire = true;
             --s.life[idx];
             s.color[idx] = FireColor(s.life[idx]);
             const int nx = x + (Rand() % 3) - 1;
@@ -222,6 +230,7 @@ void RenderSand(const Frame& frame, ScreenData* data) {
         s.gw = gw;
         s.gh = gh;
         s.grain = grain;
+        s.painted.clear();
         Reset(s);
     }
 
@@ -241,26 +250,32 @@ void RenderSand(const Frame& frame, ScreenData* data) {
 
     if (s.filled * 100 >= s.capacity * std::clamp(g_SandResetFill, 50, 100)) Reset(s);
 
-    // Paint each cell as a grain x grain block; one row of cells at a time.
-    s.canvas.Begin(frame, 0, 0, width, height);
+    // Paint each cell that changed as a grain x grain block; one row of cells at a time.
+    const bool drawAll = data->fullRedraw || s.painted.empty();
+    if (drawAll) {
+        ClearFrame(frame, frame.Bounds());
+        s.painted.assign(s.type.size(), 0);
+    }
+    s.damage.Begin(frame);
     for (int y = 0; y < s.gh; ++y) {
         const int py = y * grain;
         if (py >= height) break;
-        uint32_t* row = s.canvas.Row(py);
+        const int rows = (std::min)(grain, height - py);
         const uint8_t* t = s.type.data() + static_cast<size_t>(y) * s.gw;
         const uint32_t* c = s.color.data() + static_cast<size_t>(y) * s.gw;
+        uint32_t* painted = s.painted.data() + static_cast<size_t>(y) * s.gw;
         for (int x = 0; x < s.gw; ++x) {
-            if (t[x] == EMPTY) continue;
-            const uint32_t col = 0xFF000000u | c[x];
+            const uint32_t col = t[x] == EMPTY ? 0 : 0xFF000000u | c[x];
+            if (col == painted[x]) continue;
+            painted[x] = col;
             const int px = x * grain;
             const int n = (std::min)(grain, width - px);
-            for (int k = 0; k < n; ++k) row[px + k] = col;
-        }
-        const int rows = (std::min)(grain, height - py);
-        for (int k = 1; k < rows; ++k) {
-            std::copy(row, row + width, s.canvas.Row(py + k));
+            if (n <= 0) break;
+            for (int k = 0; k < rows; ++k) std::fill_n(frame.Row(py + k) + px, n, col);
+            s.damage.Add({ px, py, px + n, py + rows });
         }
     }
+    if (!drawAll) s.damage.Report(*data);
 }
 
 REGISTER_SCREENSAVER(
@@ -270,7 +285,7 @@ REGISTER_SCREENSAVER(
     { "sand", "falling-sand" },
     WRAP_FRAME(RenderSand),
     GetSandSettings(),
-    false,
+    true,
     false,
     &g_SandTransparent,
     OverlayKey::Solid

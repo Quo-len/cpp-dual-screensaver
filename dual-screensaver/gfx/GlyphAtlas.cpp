@@ -137,6 +137,22 @@ void GlyphAtlas::DrawBlendClipped(PixelCanvas& canvas, int x, int y, int index, 
     }
 }
 
+int GlyphAtlas::ReachX(int width) const {
+    int reach = 0;
+    for (const Bounds& b : bounds) {
+        if (b.x0 < b.x1) reach = (std::max)({ reach, pad - b.x0, b.x1 - pad - width });
+    }
+    return reach;
+}
+
+int GlyphAtlas::ReachY(int height) const {
+    int reach = 0;
+    for (const Bounds& b : bounds) {
+        if (b.y0 < b.y1) reach = (std::max)({ reach, pad - b.y0, b.y1 - pad - height });
+    }
+    return reach;
+}
+
 int GlyphAtlas::DrawString(PixelCanvas& canvas, int x, int y, std::string_view text, uint32_t rgb) const {
     for (const char c : text) {
         const int index = static_cast<unsigned char>(c) - firstChar;

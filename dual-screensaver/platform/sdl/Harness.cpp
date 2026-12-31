@@ -5,6 +5,7 @@
 #include "ScreenData.h"
 #include "settings/ClockSettings.h"
 #include "Clock.h"
+#include "DamageCheck.h"
 #include "PixelCanvas.h"
 #include "Random.h"
 #include <algorithm>
@@ -143,10 +144,13 @@ int RunGolden(const std::string& file, bool update, const std::vector<int>& mode
         ClearFrame(screen.ctx.frame, screen.ctx.frame.Bounds());
 
         std::string hashes;
+        DamageCheck damage;
+        int unreported = 0;  // the first frame with changes that the saver did not report
         const int lastFrame = GOLDEN_FRAMES[std::size(GOLDEN_FRAMES) - 1];
         for (int f = 1; f <= lastFrame; ++f) {
             SetTestClock(true, GOLDEN_CLOCK_START + static_cast<uint64_t>(f) * 33);
             screen.Render(def, static_cast<uint64_t>(f - 1));
+            if (!damage.Present(screen.ctx.frame, screen.data, def.transparent) && unreported == 0) unreported = f;
             if (std::find(std::begin(GOLDEN_FRAMES), std::end(GOLDEN_FRAMES), f) == std::end(GOLDEN_FRAMES)) continue;
 
             char buf[24];
@@ -164,9 +168,11 @@ int RunGolden(const std::string& file, bool update, const std::vector<int>& mode
         ++checked;
         out << def.id << " " << hashes << "\n";
         if (!update) {
-            const bool ok = expected[key] == hashes;
+            const bool ok = expected[key] == hashes && unreported == 0;
             if (!ok) ++fails;
-            std::printf("%s%d  %s\n", ok ? "  ok    " : "  FAIL  ", def.id, NarrowName(def.name).c_str());
+            std::printf("%s%d  %s", ok ? "  ok    " : "  FAIL  ", def.id, NarrowName(def.name).c_str());
+            if (unreported > 0) std::printf(": unreported change in frame %d", unreported);
+            std::printf("\n");
         }
     }
     SetTestClock(false);

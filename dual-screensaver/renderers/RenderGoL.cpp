@@ -1,14 +1,54 @@
 #include "ScreensaverRegistry.h"
 #include <cstdint>
+#include <cstring>
 #include "ScreenData.h"
 #include "PixelCanvas.h"
+#include "TileDamage.h"
 #include "../settings/GolSettings.h"
 #include "Random.h"
 #include "Clock.h"
+#include "Simd.h"
+#include <bit>
 
 struct GolState {
     uint32_t lastUpdate = 0;
+    TileDamage damage;
 };
+
+// First frame row that shows row `cell` of the grid, scaled like PresentScaledPixels does.
+static int FirstShown(int cell, int rows, int height) {
+    return static_cast<int>((static_cast<int64_t>(cell) * height + rows - 1) / rows);
+}
+
+#if DS_HAVE_SSE2
+static __m128i LoadCells(const unsigned char* p) { return _mm_loadu_si128(reinterpret_cast<const __m128i*>(p)); }
+
+// Steps the 16 cells from `cell` on by the same rules as the loop in RenderGoL and returns the new ones.
+static __m128i StepCells(const unsigned char* cell, int stride) {
+    __m128i n = _mm_add_epi8(LoadCells(cell - 1), LoadCells(cell + 1));
+    for (const unsigned char* row : { cell - stride, cell + stride }) {
+        n = _mm_add_epi8(n, _mm_add_epi8(LoadCells(row), _mm_add_epi8(LoadCells(row - 1), LoadCells(row + 1))));
+    }
+    // Alive when n | state is 3: three neighbors, or two and the cell itself.
+    return _mm_and_si128(_mm_cmpeq_epi8(_mm_or_si128(n, LoadCells(cell)), _mm_set1_epi8(3)), _mm_set1_epi8(1));
+}
+#endif
+
+static void ColorCells(const unsigned char* cells, uint32_t* px, int count) {
+    int x = 0;
+#if DS_HAVE_SSE2
+    const __m128i zero = _mm_setzero_si128();
+    for (; x + 16 <= count; x += 16) {
+        const __m128i alive = _mm_sub_epi8(zero, LoadCells(cells + x)); // 0xFF where alive, for the green byte
+        const __m128i half[2] = { _mm_unpacklo_epi8(zero, alive), _mm_unpackhi_epi8(zero, alive) };
+        for (int h = 0; h < 2; ++h) {
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(px + x + h * 8), _mm_unpacklo_epi16(half[h], zero));
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(px + x + h * 8 + 4), _mm_unpackhi_epi16(half[h], zero));
+        }
+    }
+#endif
+    for (; x < count; ++x) px[x] = cells[x] ? 0x0000FF00 : 0x00000000;
+}
 
 void RenderGoL(const Frame& frame, ScreenData* data) {
     const int width = frame.width;
@@ -21,6 +61,7 @@ void RenderGoL(const Frame& frame, ScreenData* data) {
     if (targetCols <= 0) targetCols = 1;
     if (targetRows <= 0) targetRows = 1;
 
+    bool drawAll = data->fullRedraw;
     if (data->cols != targetCols || data->rows != targetRows || data->grid.empty()) {
         data->cols = targetCols;
         data->rows = targetRows;
@@ -29,7 +70,8 @@ void RenderGoL(const Frame& frame, ScreenData* data) {
         int totalSize = data->stride * (targetRows + 2);
         data->grid.assign(totalSize, 0);
         data->nextGrid.assign(totalSize, 0);
-        data->pixels.assign(targetCols * targetRows, 0);
+        data->pixels.assign(targetCols, 0);
+        drawAll = true;
 
         for (int y = 1; y <= data->rows; y++) {
             for (int x = 1; x <= data->cols; x++) {
@@ -60,7 +102,17 @@ void RenderGoL(const Frame& frame, ScreenData* data) {
 
         for (int y = 1; y <= rows; y++) {
             int idx = y * stride + 1;
-            for (int x = 1; x <= cols; x++, idx++) {
+            int x = 1;
+#if DS_HAVE_SSE2
+            for (; x + 15 <= cols; x += 16, idx += 16) {
+                const __m128i born = StepCells(grid + idx, stride);
+                const __m128i same = _mm_cmpeq_epi8(born, LoadCells(grid + idx));
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(next + idx), born);
+                aliveCount += std::popcount(static_cast<unsigned>(_mm_movemask_epi8(_mm_slli_epi16(born, 7))));
+                if (_mm_movemask_epi8(same) != 0xFFFF) changed = true;
+            }
+#endif
+            for (; x <= cols; x++, idx++) {
                 int n = grid[idx - stride - 1] + grid[idx - stride] + grid[idx - stride + 1] +
                     grid[idx - 1] + grid[idx + 1] +
                     grid[idx + stride - 1] + grid[idx + stride] + grid[idx + stride + 1];
@@ -85,20 +137,29 @@ void RenderGoL(const Frame& frame, ScreenData* data) {
 
         data->grid.swap(data->nextGrid);
         state.lastUpdate = now;
+    } else if (!drawAll) {
+        data->MarkClean();
+        return;
     }
 
-    uint32_t* px = data->pixels.data();
-    unsigned char* grid = data->grid.data();
-    int stride = data->stride;
+    const unsigned char* grid = data->grid.data();
+    const int stride = data->stride;
+    const int cols = data->cols;
+    const int rows = data->rows;
 
-    for (int y = 1; y <= data->rows; y++) {
-        int rowOffset = y * stride;
-        for (int x = 1; x <= data->cols; x++) {
-            *px++ = grid[rowOffset + x] ? 0x0000FF00 : 0x00000000;
-        }
+    // The frame still shows the cells from before this step, which are in nextGrid now.
+    const unsigned char* shown = data->nextGrid.data();
+    if (!drawAll) state.damage.Begin(frame);
+    for (int y = 0; y < rows; y++) {
+        const size_t row = static_cast<size_t>(y + 1) * stride + 1;
+        const int top = FirstShown(y, rows, height);
+        const int bottom = FirstShown(y + 1, rows, height);
+        if (top >= bottom || (!drawAll && std::memcmp(grid + row, shown + row, cols) == 0)) continue;
+        ColorCells(grid + row, data->pixels.data(), cols);
+        PresentScaledPixels(frame, 0, top, width, bottom - top, data->pixels.data(), cols, 1);
+        if (!drawAll) state.damage.Add({ 0, top, width, bottom });
     }
-
-    PresentScaledPixels(frame, 0, 0, width, height, data->pixels.data(), data->cols, data->rows);
+    if (!drawAll) state.damage.Report(*data);
 }
 
 REGISTER_SCREENSAVER(

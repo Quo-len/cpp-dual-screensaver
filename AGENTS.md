@@ -120,6 +120,10 @@ registers with `skipsClear`. Two patterns cover every saver:
    `atlas.DrawString` into a `PixelCanvas` opened with `canvas.Begin(frame, 0, 0, width, height)`.
    Examples: `RenderMatrix.cpp`, `RenderASCIIQuarium.cpp`, `RenderFire.cpp`.
 
+A saver that changes little per frame registers with `skipsClear`, draws everything when `data->fullRedraw` is set
+and otherwise only what changed. Helpers: `ScaledPresenter` (pixel buffers), `CellDamage` (text grids), `OverlayDamage`
+(a few shapes), `TileDamage` (many scattered changes).
+
 Colors in settings and themes use the COLORREF layout `0x00BBGGRR`; build them with `RgbRef` from
 `gfx/Color.h`, never the Win32 `RGB()` macro.
 
@@ -253,12 +257,14 @@ CTest tests:
 - `settings_store`: INI settings round trip.
 - `retro_canvas`: arcade drawing helpers (clipping, glyphs, neon border, sparkles, popups) and `CatchUpSteps`.
 - `overlay`: transparent saver helpers (keying out black in all three looks, premultiplied blending, `OverlayDamage`).
+- `cell_damage`: partial redraws (`CellDamage`, `TileDamage`) equal full ones and report every change.
 - `settings_model`: settings window model (value clamp and rounding, labels, Cancel snapshot, sidebar rows).
 - `platform_services` (Linux/macOS): assets, settings path, system readings.
 - `sdl_smoke` (Linux/macOS): every mode renders 8 frames in a hidden SDL window.
 - `web_smoke` (`web-release` only): every mode draws in Node, before and after a resize.
 - `golden_frames` (Windows): renders 1280x720, 90 frames per mode, compares hashes of frames
-  1, 30 and 90 with `tests/golden/windows.txt`; mismatching frames are dumped to `golden_diff/`.
+  1, 30 and 90 with `tests/golden/windows.txt`; mismatching frames are dumped to `golden_diff/`. In every
+  frame it also checks that the saver reported all it changed (`gfx/DamageCheck.h`).
 
 ### Verifying a change
 Run these before calling anything done:

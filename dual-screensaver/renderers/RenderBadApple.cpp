@@ -3,6 +3,7 @@
 #include "ScreenData.h"
 #include "PixelCanvas.h"
 #include "GlyphAtlas.h"
+#include "CellDamage.h"
 #include "../settings/BadAppleSettings.h"
 #include "ColorTheme.h"
 #include "Assets.h"
@@ -12,6 +13,12 @@
 #include <fstream>
 #include <algorithm>
 #include "Clock.h"
+
+struct BadAppleCell {
+    char ch = ' ';
+    uint32_t color = 0;
+    bool operator==(const BadAppleCell&) const = default;
+};
 
 struct BadAppleState {
     bool loaded = false;
@@ -26,12 +33,16 @@ struct BadAppleState {
     std::vector<uint32_t> offsets;
     std::vector<uint8_t> rleData;
     std::vector<uint8_t> frameBuffer;
+    int decodedFrame = -1; // the one in frameBuffer
     int fontHeight = 0;
     int charW = 0;
     int charH = 0;
     GlyphAtlas atlas;
     GlyphAtlas messageAtlas;
     PixelCanvas canvas;
+    std::vector<BadAppleCell> cells;
+    std::vector<BadAppleCell> lastCells;
+    CellDamage damage;
 };
 
 #pragma pack(push, 1)
@@ -205,7 +216,8 @@ void RenderBadApple(const Frame& frame, ScreenData* data) {
 
     // Decode RLE frame
     uint32_t offset = state.offsets[frameIdx];
-    if (offset < state.rleData.size()) {
+    if (frameIdx != state.decodedFrame && offset < state.rleData.size()) {
+        state.decodedFrame = frameIdx;
         const uint8_t* ptr = state.rleData.data() + offset;
         const uint8_t* endPtr = state.rleData.data() + state.rleData.size();
         uint8_t* dst = state.frameBuffer.data();
@@ -251,11 +263,10 @@ void RenderBadApple(const Frame& frame, ScreenData* data) {
     int startX = (std::max)(0, (width - totalW) / 2);
     int startY = (std::max)(0, (height - totalH) / 2);
 
-    state.canvas.Begin(frame, 0, 0, width, height);
+    state.cells.assign(static_cast<size_t>(cols) * rows, {});
     const uint8_t* frameBuf = state.frameBuffer.data();
     for (int y = 0; y < rows; ++y) {
         const uint8_t* rowSrc = frameBuf + (y * cols);
-        const int py = startY + y * state.charH;
         for (int x = 0; x < cols; ++x) {
             uint8_t val = rowSrc[x];
             if (val >= 16) val = 15;
@@ -266,9 +277,16 @@ void RenderBadApple(const Frame& frame, ScreenData* data) {
                 const uint8_t br = static_cast<uint8_t>(110 + (val * 145) / 15);
                 col = ScaleColorTheme(g_BadAppleTheme, br, 0xEBEBEB);
             }
-            state.atlas.Draw(state.canvas, startX + x * state.charW, py, c - ' ', col);
+            state.cells[static_cast<size_t>(y) * cols + x] = { c, col };
         }
     }
+
+    const CellDamage::Layout layout = { startX, startY, state.charW, state.charH, cols, rows,
+                                        state.atlas.ReachX(state.charW), state.atlas.ReachY(state.charH) };
+    state.damage.Draw(frame, *data, layout, state.cells, state.lastCells, 0x000000,
+        [&](PixelCanvas& canvas, int x, int y, const BadAppleCell& cell) {
+            if (cell.ch != ' ') state.atlas.Draw(canvas, x, y, cell.ch - ' ', cell.color);
+        });
 }
 
 REGISTER_SCREENSAVER(
@@ -277,6 +295,7 @@ REGISTER_SCREENSAVER(
     "badapple",
     { "badapple", "bad-apple", "apple", "ascii" },
     WRAP_FRAME(RenderBadApple),
-    GetBadAppleSettings()
+    GetBadAppleSettings(),
+    true
 );
 

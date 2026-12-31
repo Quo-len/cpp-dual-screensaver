@@ -101,6 +101,10 @@ add_executable(overlay_test tests/overlay_test.cpp ${SRC}/gfx/Overlay.cpp ${SRC}
 target_include_directories(overlay_test PRIVATE ${SRC} ${SRC}/core ${SRC}/gfx ${SRC}/utils)
 add_test(NAME overlay COMMAND overlay_test)
 
+add_executable(cell_damage_test tests/cell_damage_test.cpp ${SRC}/gfx/PixelCanvas.cpp)
+target_include_directories(cell_damage_test PRIVATE ${SRC} ${SRC}/core ${SRC}/gfx ${SRC}/utils)
+add_test(NAME cell_damage COMMAND cell_damage_test)
+
 # The settings window model with its own fake savers; settings go through the OS store.
 add_executable(settings_model_test tests/settings_model_test.cpp
     ${SRC}/core/SettingsModel.cpp ${SRC}/core/ScreensaverRegistry.cpp ${SRC}/core/Settings.cpp

@@ -23,6 +23,11 @@ public:
     // Advance width of glyph `index`.
     int Advance(int index) const { return index >= 0 && index < glyphCount ? advances[index] : 0; }
 
+    // How many pixels the glyphs may stick out to the left or right of a cell this wide, and above
+    // or below one this high, when they are drawn at its top left corner.
+    int ReachX(int width) const;
+    int ReachY(int height) const;
+
     // Alpha-blends glyph `index` over arbitrary existing background pixels in `canvas`.
     void DrawBlend(PixelCanvas& canvas, int x, int y, int index, uint32_t rgb) const;
 

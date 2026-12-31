@@ -1,7 +1,9 @@
 #include "ScreensaverRegistry.h"
 #include <algorithm>
+#include <vector>
 #include "ScreenData.h"
 #include "PixelCanvas.h"
+#include "Overlay.h"
 #include "../settings/PongSettings.h"
 
 namespace PongLegacy {
@@ -13,6 +15,8 @@ struct PongLegacyState {
     float ballDY = 0.0f;
     float padLeftY = 0.0f;
     float padRightY = 0.0f;
+    OverlayDamage damage;
+    std::vector<IRect> shapes;
 };
 
 void RenderPongLegacy(const Frame& frame, ScreenData* data) {
@@ -56,17 +60,22 @@ void RenderPongLegacy(const Frame& frame, ScreenData* data) {
     if (state.padRightY < 0.0f) state.padRightY = 0.0f;
     if (state.padRightY > height - padHeight) state.padRightY = (float)(height - padHeight);
 
-    PixelCanvas canvas;
-    canvas.Begin(frame, 0, 0, width, height);
-    canvas.FillRect(0, (int)state.padLeftY, padWidth, padHeight, 0xFFFFFF);
-    canvas.FillRect(width - padWidth, (int)state.padRightY, padWidth, padHeight, 0xFFFFFF);
-    canvas.FillRect((int)state.ballX, (int)state.ballY, ballSize, ballSize, 0xFFFFFF);
-
+    state.shapes.clear();
+    auto addShape = [&](int x, int y, int w, int h) { state.shapes.push_back({ x, y, x + w, y + h }); };
+    addShape(0, (int)state.padLeftY, padWidth, padHeight);
+    addShape(width - padWidth, (int)state.padRightY, padWidth, padHeight);
+    addShape((int)state.ballX, (int)state.ballY, ballSize, ballSize);
     for (int i = 0; i < height; i += padHeight) {
         const int x0 = width / 2 - padWidth / 4;
         const int y0 = i + padHeight / 4;
-        canvas.FillRect(x0, y0, width / 2 + padWidth / 4 - x0, i + padHeight * 3 / 4 - y0, 0xFFFFFF);
+        addShape(x0, y0, width / 2 + padWidth / 4 - x0, i + padHeight * 3 / 4 - y0);
     }
+
+    for (const IRect& r : state.shapes) state.damage.Add(r);
+    state.damage.Begin(frame, *data);
+    PixelCanvas canvas;
+    canvas.Begin(frame, 0, 0, width, height);
+    for (const IRect& r : state.shapes) canvas.FillRect(r.left, r.top, r.right - r.left, r.bottom - r.top, 0xFFFFFF);
 }
 
 } // namespace PongLegacy
@@ -78,5 +87,6 @@ REGISTER_SCREENSAVER(
     "pong-legacy",
     { "pong-legacy", "legacy-pong", "pong1972", "pong-old" },
     WRAP_FRAME(PongLegacy::RenderPongLegacy),
-    GetPongSettings()
+    GetPongSettings(),
+    true
 );

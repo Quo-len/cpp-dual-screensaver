@@ -4,6 +4,7 @@
 #include "ScreenData.h"
 #include "PixelCanvas.h"
 #include "GlyphAtlas.h"
+#include "CellDamage.h"
 #include "../settings/AquariumSettings.h"
 #include <vector>
 #include <cmath>
@@ -57,6 +58,7 @@ static const int NUM_JELLY_COLORS = sizeof(JELLY_COLORS) / sizeof(JELLY_COLORS[0
 struct Cell {
     char ch = ' ';
     ColorRef color = 0;
+    bool operator==(const Cell&) const = default;
 };
 
 struct AquaFish {
@@ -120,9 +122,10 @@ struct AquaState {
     AquaCrab crab = { 10.0f, 0, 0.4f, 0 };
     AquaSurfaceEntity surface = { -15.0f, 0.25f, true, 0, 0.0f };
     std::vector<Cell> grid;
+    std::vector<Cell> lastGrid;
+    CellDamage damage;
     GlyphAtlas atlas;
     FontSpec atlasFont;
-    PixelCanvas canvas;
     float lastFishDensity = 1.0f;
 };
 
@@ -867,19 +870,12 @@ void RenderASCIIQuarium(const Frame& frame, ScreenData* data) {
         s.atlasFont = data->termFont;
     }
 
-    s.canvas.Begin(frame, 0, 0, width, height);
-    s.canvas.Clear(((COL_WATER_BG & 0xFF) << 16) | (COL_WATER_BG & 0xFF00) | ((COL_WATER_BG >> 16) & 0xFF));
-
-    for (int y = 0; y < rows; ++y) {
-        const int py = y * cH;
-        for (int x = 0; x < cols; ++x) {
-            const Cell& cell = grid[y * cols + x];
-            if (cell.ch == ' ') continue;
-            uint32_t rgb = ((cell.color & 0xFF) << 16) | (cell.color & 0xFF00) | ((cell.color >> 16) & 0xFF);
-            s.atlas.DrawBlend(s.canvas, x * cW, py, cell.ch - ' ', rgb);
-        }
-    }
-
+    auto toRgb = [](ColorRef c) -> uint32_t { return ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF); };
+    const CellDamage::Layout layout = { 0, 0, cW, cH, cols, rows, s.atlas.ReachX(cW), s.atlas.ReachY(cH) };
+    s.damage.Draw(frame, *data, layout, grid, s.lastGrid, toRgb(COL_WATER_BG),
+        [&](PixelCanvas& canvas, int x, int y, const Cell& cell) {
+            if (cell.ch != ' ') s.atlas.DrawBlend(canvas, x, y, cell.ch - ' ', toRgb(cell.color));
+        });
 }
 
 REGISTER_SCREENSAVER(
@@ -888,5 +884,6 @@ REGISTER_SCREENSAVER(
     "asciiquarium",
     { "asciiquarium", "aquarium", "fish" },
     WRAP_FRAME(RenderASCIIQuarium),
-    GetAquariumSettings()
+    GetAquariumSettings(),
+    true
 );

@@ -3,8 +3,10 @@
 #include "../settings/StarSettings.h"
 #include "ColorTheme.h"
 #include "PixelCanvas.h"
+#include "TileDamage.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <vector>
 #include "Random.h"
 
@@ -12,15 +14,19 @@ struct StarState {
     struct Star { float x, y, z; };
     std::vector<Star> stars;
     PixelCanvas canvas;
+    std::vector<IPoint> drawn; // the pixels of the last frame that are not black
+    TileDamage damage;
 };
 
-static inline void PlotStarPixel(PixelCanvas& canvas, int x, int y, int w, int h, uint32_t col) {
+static inline void PlotStarPixel(StarState& state, int x, int y, int w, int h, uint32_t col) {
     if (x >= 0 && x < w && y >= 0 && y < h) {
-        canvas.Row(y)[x] = 0xFF000000u | col;
+        state.canvas.Row(y)[x] = 0xFF000000u | col;
+        state.drawn.push_back({ x, y });
+        state.damage.Add(x, y);
     }
 }
 
-static void DrawStarStreak(PixelCanvas& canvas, int x0, int y0, int x1, int y1,
+static void DrawStarStreak(StarState& state, int x0, int y0, int x1, int y1,
                            int w, int h, int theme, uint8_t headBr) {
     int dx = abs(x1 - x0);
     int dy = abs(y1 - y0);
@@ -35,7 +41,7 @@ static void DrawStarStreak(PixelCanvas& canvas, int x0, int y0, int x1, int y1,
         uint32_t col = (theme == COLOR_THEME_DEFAULT)
             ? ((static_cast<uint32_t>(br) << 16) | (static_cast<uint32_t>(br) << 8) | br)
             : ScaleColorTheme(theme, br, 0xFFFFFF);
-        PlotStarPixel(canvas, x0, y0, w, h, col);
+        PlotStarPixel(state, x0, y0, w, h, col);
 
         if (x0 == x1 && y0 == y1) break;
         int e2 = 2 * err;
@@ -69,6 +75,16 @@ void RenderStars(const Frame& frame, ScreenData* data) {
     const int halfH = height / 2;
 
     state.canvas.Begin(frame, 0, 0, width, height);
+    state.damage.Begin(frame);
+    if (data->fullRedraw) {
+        ClearFrame(frame, frame.Bounds());
+    } else {
+        for (const IPoint& p : state.drawn) {
+            state.canvas.Row(p.y)[p.x] = 0;
+            state.damage.Add(p.x, p.y);
+        }
+    }
+    state.drawn.clear();
 
     for (auto& s : state.stars) {
         s.z -= speed;
@@ -97,22 +113,22 @@ void RenderStars(const Frame& frame, ScreenData* data) {
                 const float tailZ = (std::min)(2000.0f, s.z + speed * (1.0f + streakFactor * 3.5f));
                 const int tx = static_cast<int>((s.x / tailZ) * 150.0f) + halfW;
                 const int ty = static_cast<int>((s.y / tailZ) * 150.0f) + halfH;
-                DrawStarStreak(state.canvas, tx, ty, px, py, width, height, theme, uBr);
+                DrawStarStreak(state, tx, ty, px, py, width, height, theme, uBr);
                 if (s.z < 500.0f) {
-                    PlotStarPixel(state.canvas, px + 1, py, width, height, col);
-                    PlotStarPixel(state.canvas, px, py + 1, width, height, col);
+                    PlotStarPixel(state, px + 1, py, width, height, col);
+                    PlotStarPixel(state, px, py + 1, width, height, col);
                 }
             } else {
-                PlotStarPixel(state.canvas, px, py, width, height, col);
+                PlotStarPixel(state, px, py, width, height, col);
                 if (s.z < 500.0f) {
-                    PlotStarPixel(state.canvas, px + 1, py, width, height, col);
-                    PlotStarPixel(state.canvas, px, py + 1, width, height, col);
-                    PlotStarPixel(state.canvas, px + 1, py + 1, width, height, col);
+                    PlotStarPixel(state, px + 1, py, width, height, col);
+                    PlotStarPixel(state, px, py + 1, width, height, col);
+                    PlotStarPixel(state, px + 1, py + 1, width, height, col);
                 }
             }
         }
     }
-
+    if (!data->fullRedraw) state.damage.Report(*data);
 }
 
 REGISTER_SCREENSAVER(
@@ -121,5 +137,6 @@ REGISTER_SCREENSAVER(
     "stars",
     { "stars", "starfield", "3dstars" },
     WRAP_FRAME(RenderStars),
-    GetStarSettings()
+    GetStarSettings(),
+    true
 );

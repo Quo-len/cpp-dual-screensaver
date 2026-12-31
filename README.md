@@ -5,7 +5,7 @@ A multi-monitor screensaver in C++20 with 52 procedural, ASCII-art, transparent 
 **macOS** (a `.saver` bundle plus an app). Every display can show a different mode, and all drawing is done in software,
 so it needs no GPU.
 
-**[Try every mode in your browser](https://quo-len.github.io/win32-dual-screensaver/)**: the same C++ code, compiled to WebAssembly.
+**[Try every mode in your browser](https://quo-len.github.io/cpp-dual-screensaver/)**: the same C++ code, compiled to WebAssembly.
 
 > 📚 **Navigation**: [Features](#features) • [Visual Modes](#visual-modes-52-built-in) • [Windows](#installation-windows) • [Linux](#installation-linux) • [macOS](#installation-macos) • [Settings](#configuration--settings) • [Command Line](#command-line) • [Building](#building-from-source) • [🎬 Video Converter Guide](scripts/README.md)
 
@@ -83,9 +83,9 @@ so it needs no GPU.
 
 ## Downloads
 
-Every [GitHub Release](https://github.com/Quo-len/win32-dual-screensaver/releases) carries the files below
+Every [GitHub Release](https://github.com/Quo-len/cpp-dual-screensaver/releases) carries the files below
 (Linux and macOS from v1.3.0 on). Builds of the latest commit are also attached to each run of the
-[*Portable build & tests*](https://github.com/Quo-len/win32-dual-screensaver/actions/workflows/portable.yml) workflow
+[*Portable build & tests*](https://github.com/Quo-len/cpp-dual-screensaver/actions/workflows/portable.yml) workflow
 (artifacts **DualSaver-Linux** and **DualSaver-macOS**).
 
 | OS | File | Contents |
@@ -370,7 +370,7 @@ With `just`: `just build`, `just test`, `just install` (the `.saver` for this us
 
 ### Web
 
-The [browser version](https://quo-len.github.io/win32-dual-screensaver/) compiles the same renderers to WebAssembly with
+The [browser version](https://quo-len.github.io/cpp-dual-screensaver/) compiles the same renderers to WebAssembly with
 Emscripten; the page in `web/` is plain HTML, CSS and JavaScript. It needs CMake 3.21+, Ninja, Git, Python and `just`:
 
 ```bash
@@ -384,7 +384,7 @@ screenshot of a Windows desktop there, and System Monitor shows simulated figure
 
 ### Testing & Golden Hashes
 
-- **Unit & build checks:** `just cmake-test` (Windows), `ctest --preset linux-release` / `macos-release`, or `just linux-test` (Ubuntu Docker container). This compiles `dualsaver_core_check` (proving renderers do not depend on `<windows.h>`) and runs `rubik_solver`, `fluid_solver`, `settings_store`, `retro_canvas`, `overlay`, `settings_model`, `platform_services`, `sdl_smoke`, and `golden_frames` / `sdl_golden`.
+- **Unit & build checks:** `just cmake-test` (Windows), `ctest --preset linux-release` / `macos-release`, or `just linux-test` (Ubuntu Docker container). This compiles `dualsaver_core_check` (proving renderers do not depend on `<windows.h>`) and runs `rubik_solver`, `fluid_solver`, `settings_store`, `retro_canvas`, `overlay`, `cell_damage`, `settings_model`, `platform_services`, `sdl_smoke`, and `golden_frames` / `sdl_golden`.
 - **Golden frame hashes:** `just golden` renders frames 1, 30, and 90 at 1280x720 for every mode and compares their hashes against `tests/golden/windows.txt` (or `tests/golden/linux.txt` on Linux). Mismatches are saved to `golden_diff/`. When a renderer change intentionally alters pixels (or a new mode is added), update the hashes with `just golden-update` (and on Windows with Docker, run `dualsaver --golden /src/tests/golden/linux.txt --update` inside the Ubuntu container to refresh `tests/golden/linux.txt`). Both recipes take the names or numbers of any modes to check or update only those, e.g. `just golden perlin,curl,12`.
 - **Lint & copy-paste checks:** `just lint` (Docker `cppcheck` + `clang-tidy`), `just lint-windows` (Visual Studio `clang-tidy` on `platform/win32/`), and `just dupes` (`jscpd`).
 

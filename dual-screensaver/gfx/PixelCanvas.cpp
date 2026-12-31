@@ -68,6 +68,15 @@ static void ScaleBlock(uint32_t* dstBase, size_t stride, int dstW, int dstH, con
 
         const uint32_t* srcRow = src + static_cast<size_t>(sy) * srcW;
         int x = r.left;
+#if DS_HAVE_SSE2
+        if (dstW == srcW * 2 && (x & 1) == 0) {
+            for (; x + 8 <= r.right; x += 8) {
+                const __m128i four = _mm_loadu_si128(reinterpret_cast<const __m128i*>(srcRow + x / 2));
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(dstRow + x), _mm_unpacklo_epi32(four, four));
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(dstRow + x + 4), _mm_unpackhi_epi32(four, four));
+            }
+        }
+#endif
         for (; x + 4 <= r.right; x += 4) {
             dstRow[x] = srcRow[xm[x]];
             dstRow[x + 1] = srcRow[xm[x + 1]];

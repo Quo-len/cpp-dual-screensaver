@@ -12,6 +12,7 @@
 #include "ScreenData.h"
 #include "PixelCanvas.h"
 #include "GlyphAtlas.h"
+#include "CellDamage.h"
 #include "../assets/NyanCatFrames.h"
 #include <vector>
 #include <cstdio>
@@ -27,22 +28,6 @@ struct NyanStar {
     float speed;
     int type;
     int phase;
-};
-
-struct NyanState {
-    bool initialized = false;
-    uint32_t lastTick = 0;
-    uint32_t startTime = 0;
-    int frameIndex = 0;
-    int fontSize = 0;
-    int widthInChars = 0;
-    int heightInChars = 0;
-    int charW = 0;
-    int charH = 0;
-    std::vector<NyanStar> stars;
-    GlyphAtlas atlas;
-    int atlasFontSize = 0;
-    PixelCanvas canvas;
 };
 
 // Space & Cat Palette
@@ -80,6 +65,34 @@ static const ColorRef COL_CAT_GRAY_BG = RgbRef(153, 153, 153);
 static const ColorRef COL_CAT_GRAY_FG = RgbRef(220, 220, 220);
 static const ColorRef COL_CHEEK_BG    = RgbRef(255, 163, 152);
 static const ColorRef COL_CHEEK_FG    = RgbRef(255, 235, 240);
+
+// Two characters wide.
+struct NyanCell {
+    char c1 = ' ';
+    char c2 = ' ';
+    ColorRef fg = COL_SPACE_BG;
+    ColorRef bg = COL_SPACE_BG;
+    bool isOpaque = false;
+    bool operator==(const NyanCell&) const = default;
+};
+
+struct NyanState {
+    bool initialized = false;
+    uint32_t lastTick = 0;
+    uint32_t startTime = 0;
+    int frameIndex = 0;
+    int fontSize = 0;
+    int widthInChars = 0;
+    int heightInChars = 0;
+    int charW = 0;
+    int charH = 0;
+    std::vector<NyanStar> stars;
+    GlyphAtlas atlas;
+    int atlasFontSize = 0;
+    std::vector<NyanCell> grid;
+    std::vector<NyanCell> lastGrid;
+    CellDamage damage;
+};
 
 struct CellStyle {
     char c1;
@@ -211,15 +224,8 @@ void RenderNyanCat(const Frame& frame, ScreenData* data) {
     }
 
     // 5. Screen Grid Allocation
-    struct ScreenCell {
-        char c1 = ' ';
-        char c2 = ' ';
-        ColorRef fg = COL_SPACE_BG;
-        ColorRef bg = COL_SPACE_BG;
-        bool isOpaque = false;
-    };
-
-    std::vector<ScreenCell> grid((size_t)(numCells * rows));
+    std::vector<NyanCell>& grid = s.grid;
+    grid.assign((size_t)(numCells * rows), {});
 
     // 6. Draw Drifting Stars into Background
     for (const auto& star : s.stars) {
@@ -229,7 +235,7 @@ void RenderNyanCat(const Frame& frame, ScreenData* data) {
 
         auto putStarCell = [&](int cx, int cy, char ch1, char ch2, ColorRef col) {
             if (cx >= 0 && cx < numCells && cy >= 0 && cy < rows) {
-                ScreenCell& cell = grid[cy * numCells + cx];
+                NyanCell& cell = grid[cy * numCells + cx];
                 if (!cell.isOpaque) {
                     cell.c1 = ch1;
                     cell.c2 = ch2;
@@ -314,7 +320,7 @@ void RenderNyanCat(const Frame& frame, ScreenData* data) {
                     cs.c2 = 'o';
                 }
 
-                ScreenCell& cell = grid[screenY * numCells + screenX];
+                NyanCell& cell = grid[screenY * numCells + screenX];
                 cell.c1 = cs.c1;
                 cell.c2 = cs.c2;
                 cell.fg = cs.fg;
@@ -341,7 +347,7 @@ void RenderNyanCat(const Frame& frame, ScreenData* data) {
                 int cCell = chCol / 2;
                 int cSub  = chCol % 2;
                 if (cCell < numCells) {
-                    ScreenCell& cell = grid[counterRow * numCells + cCell];
+                    NyanCell& cell = grid[counterRow * numCells + cCell];
                     if (!cell.isOpaque) {
                         cell.bg = COL_SPACE_BG;
                         cell.fg = COL_STAR_WHITE;
@@ -358,25 +364,15 @@ void RenderNyanCat(const Frame& frame, ScreenData* data) {
         return ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF);
     };
 
-    s.canvas.Begin(frame, 0, 0, width, height);
-    s.canvas.Clear(toRgb(COL_SPACE_BG));
-
     const int cellW = 2 * cW;
-    for (int y = 0; y < rows; ++y) {
-        const int py = y * cH;
-        for (int x = 0; x < numCells; ++x) {
-            const ScreenCell& cell = grid[y * numCells + x];
-            if (cell.bg != COL_SPACE_BG) {
-                s.canvas.FillRect(x * cellW, py, cellW, cH, toRgb(cell.bg));
-            }
-            if (cell.c1 != ' ' || cell.c2 != ' ') {
-                uint32_t fg = toRgb(cell.fg);
-                if (cell.c1 != ' ') s.atlas.DrawBlend(s.canvas, x * cellW, py, cell.c1 - ' ', fg);
-                if (cell.c2 != ' ') s.atlas.DrawBlend(s.canvas, x * cellW + cW, py, cell.c2 - ' ', fg);
-            }
-        }
-    }
-
+    const CellDamage::Layout layout = { 0, 0, cellW, cH, numCells, rows, s.atlas.ReachX(cW), s.atlas.ReachY(cH) };
+    s.damage.Draw(frame, *data, layout, grid, s.lastGrid, toRgb(COL_SPACE_BG),
+        [&](PixelCanvas& canvas, int x, int y, const NyanCell& cell) {
+            if (cell.bg != COL_SPACE_BG) canvas.FillRect(x, y, cellW, cH, toRgb(cell.bg));
+            const uint32_t fg = toRgb(cell.fg);
+            if (cell.c1 != ' ') s.atlas.DrawBlend(canvas, x, y, cell.c1 - ' ', fg);
+            if (cell.c2 != ' ') s.atlas.DrawBlend(canvas, x + cW, y, cell.c2 - ' ', fg);
+        });
 }
 
 REGISTER_SCREENSAVER(
@@ -385,5 +381,6 @@ REGISTER_SCREENSAVER(
     "nyancat",
     { "nyancat", "nyan", "cat" },
     WRAP_FRAME(RenderNyanCat),
-    {}
+    {},
+    true
 );

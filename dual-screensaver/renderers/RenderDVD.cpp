@@ -4,6 +4,7 @@
 #include "ScreenData.h"
 #include "PixelCanvas.h"
 #include "GlyphAtlas.h"
+#include "Overlay.h"
 #include "../settings/DvdSettings.h"
 #include <cmath> // Added for fabsf, cosf, sinf
 #include "Random.h"
@@ -16,6 +17,7 @@ struct DvdState {
     int colorIndex = 0;
     GlyphAtlas atlas;
     FontSpec atlasFont;
+    OverlayDamage damage;
 };
 
 void RenderDVD(const Frame& frame, ScreenData* data) {
@@ -91,9 +93,16 @@ void RenderDVD(const Frame& frame, ScreenData* data) {
         0xFFFF32, 0xFF32FF, 0x32FFFF
     };
 
+    const int left = (int)state.x;
+    const int top = (int)state.y - fm.internalLeading;
+    const int reachX = state.atlas.ReachX(state.atlas.Advance(0));
+    const int reachY = state.atlas.ReachY(fm.height);
+    state.damage.Add({ left - reachX, top - reachY, left + tw + reachX, top + fm.height + reachY });
+    state.damage.Begin(frame, *data);
+
     PixelCanvas canvas;
     canvas.Begin(frame, 0, 0, width, height);
-    state.atlas.DrawString(canvas, (int)state.x, (int)state.y - fm.internalLeading, logoText, COLORS[state.colorIndex]);
+    state.atlas.DrawString(canvas, left, top, logoText, COLORS[state.colorIndex]);
 }
 
 REGISTER_SCREENSAVER(
@@ -102,5 +111,6 @@ REGISTER_SCREENSAVER(
     "dvd",
     { "dvd" },
     WRAP_FRAME(RenderDVD),
-    GetDvdSettings()
+    GetDvdSettings(),
+    true
 );
