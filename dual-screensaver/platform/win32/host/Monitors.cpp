@@ -26,6 +26,7 @@ constexpr int MELT_ID = 48;
 constexpr int BLOOD_ID = 51;
 constexpr int SNOW_ID = 49;
 constexpr int FIFTEEN_ID = 50;
+constexpr int BLACK_HOLE_ID = 52;
 
 struct MonitorDesc {
 	RECT rect;
@@ -538,6 +539,12 @@ bool WantsWindowRects(const HostScreen* data)
 	return data && !data->isPreview && g_BloodAvoidWindows && (data->isPrimary ? g_ModePrimary : g_ModeSecondary) == BLOOD_ID;
 }
 
+// Whether the window gets copies of the desktop. Black Hole needs nothing but these.
+bool WantsCopies(const HostScreen* data)
+{
+	return data && !data->isPreview && data->canCopyDesktop;
+}
+
 // Window moves, resizes, opens, closes, minimizes and the taskbar showing or hiding arrive as
 // WinEvents; screen content (scrolling, video) has none, so it is rescanned on a timer. The
 // screen copies wait on the compositor for tens of milliseconds, so scans run off the frame
@@ -567,6 +574,7 @@ struct DesktopWatch {
 	std::future<std::vector<ContentScan>> scan;
 	bool scanAfterMove = false;
 	std::future<std::vector<CopyJob>> copies;
+	bool copiesOnly = false; // some window wants copies, none the surfaces or window rects
 	bool hiddenFromCapture = false;
 } s_watch;
 
@@ -586,11 +594,17 @@ void CALLBACK OnWindowEvent(HWINEVENTHOOK, DWORD, HWND hwnd, LONG idObject, LONG
 void StartDesktopWatch()
 {
 	if (s_watch.hooks[0] || s_watch.hooks[1]) return;
+	s_watch.copiesOnly = false;
 	const bool needed = std::any_of(s_windows.begin(), s_windows.end(), [](HWND hwnd) {
 		const auto* data = reinterpret_cast<HostScreen*>(GetWindowLongPtr(hwnd, GWLP_USERDATA));
 		return WantsPlatforms(data) || WantsWindowRects(data);
 	});
-	if (!needed) return;
+	if (!needed) {
+		s_watch.copiesOnly = std::any_of(s_windows.begin(), s_windows.end(), [](HWND hwnd) {
+			return WantsCopies(reinterpret_cast<HostScreen*>(GetWindowLongPtr(hwnd, GWLP_USERDATA)));
+		});
+		return;
+	}
 	constexpr DWORD flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
 	s_watch.hooks[0] = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, NULL, OnWindowEvent, 0, 0, flags);
 	s_watch.hooks[1] = SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_LOCATIONCHANGE, NULL, OnWindowEvent, 0, 0, flags);
@@ -624,7 +638,7 @@ void OpenWindow(const RECT& rect, bool isPrimary)
 			data->desktopPlatforms = std::move(platforms);
 			data->desktopWalls = std::move(walls);
 			if (WantsWindowRects(data)) data->desktopWindows = CaptureWindowRects(rect);
-			data->canCopyDesktop = def && (def->id == WALKERS_ID || def->id == MELT_ID || def->id == FIFTEEN_ID) && def->IsTransparent();
+			data->canCopyDesktop = def && (def->id == WALKERS_ID || def->id == MELT_ID || def->id == FIFTEEN_ID || def->id == BLACK_HOLE_ID) && def->IsTransparent();
 			// The first scan is trusted: nothing has moved yet.
 			data->contentLedges = { lines.ledges, lines.ledges };
 			data->contentWalls = { lines.walls, lines.walls };
@@ -721,7 +735,7 @@ bool ForgetMonitorWindow(HWND hwnd)
 
 void RefreshDesktopPlatforms()
 {
-	if (!s_watch.hooks[0] && !s_watch.hooks[1]) return;
+	if (!s_watch.hooks[0] && !s_watch.hooks[1] && !s_watch.copiesOnly) return;
 	const uint64_t now = NowMs();
 
 	// Gives a window its surfaces again; tells its renderer only when something changed.
@@ -752,27 +766,31 @@ void RefreshDesktopPlatforms()
 		auto* data = reinterpret_cast<HostScreen*>(GetWindowLongPtr(hwnd, GWLP_USERDATA));
 		return WantsPlatforms(data) ? data : nullptr;
 	};
+	auto copyingScreen = [](HWND hwnd) {
+		auto* data = reinterpret_cast<HostScreen*>(GetWindowLongPtr(hwnd, GWLP_USERDATA));
+		return WantsCopies(data) ? data : nullptr;
+	};
 
 	// Screen copies include layered windows: the walkers' windows are hidden from capture
 	// (they stay on screen) while any scan or copy is running.
 	auto hideFromCapture = [&](bool hide) {
 		if (hide == s_watch.hiddenFromCapture) return;
 		for (HWND hwnd : s_windows) {
-			if (walkersScreen(hwnd)) SetWindowDisplayAffinity(hwnd, hide ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE);
+			if (walkersScreen(hwnd) || copyingScreen(hwnd)) SetWindowDisplayAffinity(hwnd, hide ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE);
 		}
 		s_watch.hiddenFromCapture = hide;
 	};
 
 	if (s_watch.copies.valid() && s_watch.copies.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
 		for (CopyJob& job : s_watch.copies.get()) {
-			HostScreen* data = IsWindow(job.hwnd) ? walkersScreen(job.hwnd) : nullptr;
+			HostScreen* data = IsWindow(job.hwnd) ? copyingScreen(job.hwnd) : nullptr;
 			if (data && !job.px.empty()) data->desktopCopies.push_back({ job.local, std::move(job.px) });
 		}
 	}
 	if (!s_watch.copies.valid()) {
 		std::vector<CopyJob> jobs;
 		for (HWND hwnd : s_windows) {
-			HostScreen* data = walkersScreen(hwnd);
+			HostScreen* data = copyingScreen(hwnd);
 			RECT win;
 			if (!data || data->desktopCopyRequests.empty() || !GetWindowRect(hwnd, &win)) continue;
 			for (const IRect& r : data->desktopCopyRequests) {
@@ -791,6 +809,11 @@ void RefreshDesktopPlatforms()
 				return std::move(jobs);
 			});
 		}
+	}
+
+	if (s_watch.copiesOnly) {
+		if (!s_watch.copies.valid()) hideFromCapture(false);
+		return;
 	}
 
 	bool published = false;

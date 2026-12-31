@@ -1,13 +1,13 @@
 # DualSaver
 
-A multi-monitor screensaver in C++20 with 52 procedural, ASCII-art, transparent desktop and self-playing retro arcade modes. It runs natively on
+A multi-monitor screensaver in C++20 with 53 procedural, ASCII-art, transparent desktop and self-playing retro arcade modes. It runs natively on
 **Windows** (a Win32 `.scr`), **Linux** (an SDL3 app and XScreenSaver module, packaged as `.deb`, `.rpm` and `.tar.gz`) and
 **macOS** (a `.saver` bundle plus an app). Every display can show a different mode, and all drawing is done in software,
 so it needs no GPU.
 
 **[Try every mode in your browser](https://quo-len.github.io/cpp-dual-screensaver/)**: the same C++ code, compiled to WebAssembly.
 
-> 📚 **Navigation**: [Features](#features) • [Visual Modes](#visual-modes-52-built-in) • [Windows](#installation-windows) • [Linux](#installation-linux) • [macOS](#installation-macos) • [Settings](#configuration--settings) • [Command Line](#command-line) • [Building](#building-from-source) • [🎬 Video Converter Guide](scripts/README.md)
+> 📚 **Navigation**: [Features](#features) • [Visual Modes](#visual-modes-53-built-in) • [Windows](#installation-windows) • [Linux](#installation-linux) • [macOS](#installation-macos) • [Settings](#configuration--settings) • [Command Line](#command-line) • [Building](#building-from-source) • [🎬 Video Converter Guide](scripts/README.md)
 
 ---
 
@@ -22,7 +22,7 @@ so it needs no GPU.
 
 ---
 
-## Visual Modes (52 Built-in)
+## Visual Modes (53 Built-in)
 
 | #   | Mode                     | Description                                                                |
 | --- | ------------------------ | -------------------------------------------------------------------------- |
@@ -78,6 +78,7 @@ so it needs no GPU.
 | 49  | **Snowfall & Drift** | Transparent snowfall of big unique 6-fold ice crystals that pile up on desktop windows and the taskbar and spill off corners |
 | 50  | **Sliding Tile Puzzle** | Transparent 3x3 or 4x4 sliding puzzle that splits your live screen (or a floating region) into tiles, shuffles and solves itself, then fades back seamlessly |
 | 51  | **Blood** | Transparent glossy liquid that flows over your live desktop, gathers in pools and splashes by itself; color, amount, speed, flow, gloss, grain and opacity are adjustable, and it can flow around open windows |
+| 52  | **Black Hole** | Transparent black hole with a glowing disk that drifts over your live desktop and bends it, then swallows the whole screen until only stars are left and brings it back; size, drift speed, disk color and how often it swallows are adjustable |
 
 ---
 
@@ -114,7 +115,7 @@ To uninstall, choose another screensaver and delete `DualScreenSaver.scr` (from 
 
 ### Transparent Modes on Idle (Task Scheduler)
 
-On Windows 10/11, the built-in `.scr` idle timer switches to an isolated `Screen-saver` desktop with no wallpaper or windows, so transparent modes (`glitch`, `pcb`, `walkers`, `shells`, `melt`, `snow`, `fifteen`, `blood`, and `blank`, `matrix`, `fire`, `ant`, `pipes`, `bonsai` or `sand` with their **Transparent** setting on) render over a black background when triggered automatically. To run them over your **live desktop** on idle with zero background CPU/RAM overhead, use **Task Scheduler**:
+On Windows 10/11, the built-in `.scr` idle timer switches to an isolated `Screen-saver` desktop with no wallpaper or windows, so transparent modes (`glitch`, `pcb`, `walkers`, `shells`, `melt`, `snow`, `fifteen`, `blood`, `blackhole`, and `blank`, `matrix`, `fire`, `ant`, `pipes`, `bonsai` or `sand` with their **Transparent** setting on) render over a black background when triggered automatically. To run them over your **live desktop** on idle with zero background CPU/RAM overhead, use **Task Scheduler**:
 
 1. Open `control desk.cpl,,@screensaver` and set **Screen saver** to **(None)**.
 2. Press `Win + R`, run `taskschd.msc`, and click **Create Task...** in the right pane.
@@ -290,7 +291,7 @@ the random pool, **←/→** move the last-used slider (hold **Shift** for ten s
 `donut`, `gol`, `matrix`, `earth`, `blank`, `julia`, `stars`, `dvd`, `grid`, `pong`, `maze`, `clock`, `perlin`, `fire`,
 `memory`, `sort`, `ant`, `pipes`, `brain`, `mandelbrot`, `clifford`, `curl`, `harmonograph`, `badapple`, `asciiquarium`,
 `cbonsai`, `nyancat`, `snake`, `invaders`, `pacman`, `tetris`, `invaders-legacy`, `pong-legacy`, `sort-legacy`,
-`maze-legacy`, `arkanoid`, `asteroids`, `dungeon`, `graph`, `sand`, `source`, `monitor`, `pendulum`, `rubik`, `glitch`, `pcb`, `walkers`, `shells`, `melt`, `snow`, `fifteen`, `blood`.
+`maze-legacy`, `arkanoid`, `asteroids`, `dungeon`, `graph`, `sand`, `source`, `monitor`, `pendulum`, `rubik`, `glitch`, `pcb`, `walkers`, `shells`, `melt`, `snow`, `fifteen`, `blood`, `blackhole`.
 
 Aliases also work, e.g. `bonsai`, `tree`, `aquarium`, `fish`, `nyan`, `pac`, `blocks`, `space`, `breakout`, `rocks`,
 `cube`, `chaos`, `code`, `top`. `just modes` lists them all.

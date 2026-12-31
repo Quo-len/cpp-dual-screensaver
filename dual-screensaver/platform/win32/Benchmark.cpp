@@ -66,6 +66,13 @@ int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, bool 
 	GetSystemInfo(&sysInfo);
 	DWORD numCores = sysInfo.dwNumberOfProcessors ? sysInfo.dwNumberOfProcessors : 1;
 
+	// Headless runs draw as fast as they can, but the savers see the 30 fps clock of real use:
+	// without it one that starts slowly would be measured before it shows anything.
+	const uint64_t clockStart = NowMs();
+	auto setFrameClock = [&](int frame) {
+		if (!visual) SetTestClock(true, clockStart + static_cast<uint64_t>(frame) * 33);
+	};
+
 	auto logBoth = [&](const std::string& text) {
 		std::cout << text;
 		if (outFile.is_open()) {
@@ -150,6 +157,7 @@ int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, bool 
 		if (transparent && (!def || !def->transparentOption)) continue;
 		DWORD gdiInitial = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
 
+		setFrameClock(0);
 		HostScreen* data = new HostScreen();
 		data->isPrimary = true;
 		data->isPreview = false;
@@ -174,6 +182,7 @@ int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, bool 
 		for (int w = 0; w < warmupFrames; ++w) {
 			if (s_abortVisual) break;
 			ctx.frameIndex = w;
+			setFrameClock(w);
 			ctx.totalTime = w * 0.033;
 			GdiFlush();
 			if (clearsFrame) ClearFrame(ctx.frame, ctx.frame.Bounds());
@@ -211,6 +220,7 @@ int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, bool 
 			}
 
 			ctx.frameIndex = warmupFrames + f;
+			setFrameClock(warmupFrames + f);
 			ctx.totalTime = (warmupFrames + f) * 0.033;
 
 			// Same frame the window loop hands to renderers; not part of the timing.
@@ -289,6 +299,7 @@ int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, bool 
 		if (curGdi > peakGdiHandles) peakGdiHandles = curGdi;
 
 		// 3. Cleanup HostScreen
+		SetTestClock(false);
 		delete data;
 
 		// Compute metrics

@@ -200,16 +200,25 @@ int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, const
                   "ID", "Screensaver", "Avg ms", "P95 ms", "Max FPS", "Status");
     log(line);
 
+    // Headless runs draw as fast as they can, but the savers see the 30 fps clock of real use:
+    // without it one that starts slowly would be measured before it shows anything.
+    const uint64_t clockStart = NowMs();
+    auto setFrameClock = [&](int frame) {
+        if (!view) SetTestClock(true, clockStart + static_cast<uint64_t>(frame) * 33);
+    };
+
     int warnings = 0, run = 0;
     bool stopped = false;
     for (const ScreensaverDef& def : ScreensaverRegistry::GetAll()) {
         if (stopped) break;
         if (!modes.empty() && std::find(modes.begin(), modes.end(), def.id) == modes.end()) continue;
         SeedRand(1);
+        setFrameClock(0);
         HeadlessScreen screen(width, height);
         std::vector<double> times;
         times.reserve(static_cast<size_t>(benchFrames));
         for (int f = 0; f < warmupFrames + benchFrames; ++f) {
+            setFrameClock(f);
             const auto t0 = std::chrono::steady_clock::now();
             screen.Render(def, static_cast<uint64_t>(f));
             const auto t1 = std::chrono::steady_clock::now();

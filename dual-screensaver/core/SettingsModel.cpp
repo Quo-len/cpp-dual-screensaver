@@ -61,6 +61,7 @@ const SaverInfo kSaverInfo[] = {
     { "snow",            CatRetro,       L"Transparent snowfall of unique generated 6-fold ice crystals that pile onto windows and spill off edges." },
     { "fifteen",         CatRetro,       L"Transparent sliding-tile puzzle that splits your screen (or a region) into tiles, shuffles and solves itself." },
     { "blood",           CatRetro,       L"Transparent glossy liquid that flows over your desktop, gathers in pools and splashes by itself." },
+    { "blackhole",       CatRetro,       L"Transparent black hole that bends the desktop around it, then swallows it whole and brings it back." },
     { "invaders-legacy", CatLegacy,      L"Original raster version of the alien defense game." },
     { "pong-legacy",     CatLegacy,      L"Minimalist classic two-player table tennis." },
     { "sort-legacy",     CatLegacy,      L"Traditional bar-chart comparison of sorting algorithms." },

@@ -32,6 +32,7 @@ if(NOT WIN32)
         ${SRC}/core/SettingsModel.cpp
         ${SRC}/core/Settings.cpp
         ${SRC}/platform/posix/FontPosix.cpp
+        ${SRC}/gfx/BlackHoleLens.cpp
         ${SRC}/gfx/DungeonView.cpp
         ${SRC}/gfx/FluidFilm.cpp
         ${SRC}/gfx/FluidGrains.cpp
@@ -58,6 +59,7 @@ endif()
 add_library(dualsaver_core_check OBJECT
     ${CORE_RENDERERS} ${CORE_SETTINGS}
     ${SRC}/core/ScreensaverRegistry.cpp
+    ${SRC}/gfx/BlackHoleLens.cpp
     ${SRC}/gfx/DungeonView.cpp
     ${SRC}/gfx/FluidFilm.cpp
     ${SRC}/gfx/FluidGrains.cpp
@@ -104,6 +106,13 @@ add_test(NAME overlay COMMAND overlay_test)
 add_executable(cell_damage_test tests/cell_damage_test.cpp ${SRC}/gfx/PixelCanvas.cpp)
 target_include_directories(cell_damage_test PRIVATE ${SRC} ${SRC}/core ${SRC}/gfx ${SRC}/utils)
 add_test(NAME cell_damage COMMAND cell_damage_test)
+
+add_executable(black_hole_test tests/black_hole_test.cpp ${SRC}/renderers/RenderBlackHole.cpp
+    ${SRC}/settings/BlackHoleSettings.cpp ${SRC}/gfx/BlackHoleLens.cpp ${SRC}/core/ScreensaverRegistry.cpp
+    ${SRC}/gfx/Overlay.cpp ${SRC}/gfx/PixelCanvas.cpp)
+target_include_directories(black_hole_test PRIVATE ${SRC} ${SRC}/core ${SRC}/gfx ${SRC}/utils)
+target_link_libraries(black_hole_test PRIVATE dualsaver_portable)
+add_test(NAME black_hole COMMAND black_hole_test)
 
 # The settings window model with its own fake savers; settings go through the OS store.
 add_executable(settings_model_test tests/settings_model_test.cpp
@@ -350,7 +359,7 @@ if(MSVC)
     # Same code generation as the Visual Studio project: static runtime, /O2, fast floating
     # point, function-level linking, intrinsics, SDL checks, whole-program optimization.
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-    foreach(t dualsaver_portable fluid_solver_test rubik_solver_test settings_store_test retro_canvas_test settings_model_test
+    foreach(t dualsaver_portable black_hole_test fluid_solver_test rubik_solver_test settings_store_test retro_canvas_test settings_model_test
             DualScreenSaver dualsaver)
         if(TARGET ${t})
             set_property(TARGET ${t} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -364,7 +373,7 @@ if(MSVC)
         endif()
     endforeach()
 else()
-    foreach(t dualsaver_portable dualsaver_platform fluid_solver_test rubik_solver_test settings_store_test retro_canvas_test
+    foreach(t dualsaver_portable dualsaver_platform black_hole_test fluid_solver_test rubik_solver_test settings_store_test retro_canvas_test
             settings_model_test platform_services_test)
         target_compile_options(${t} PRIVATE -Wall -Wextra $<$<CONFIG:Release>:-O2 -ffast-math>)
     endforeach()

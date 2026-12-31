@@ -1,6 +1,6 @@
 # AGENTS.md — Guide for AI Agents and Developers Working on DualSaver
 
-DualSaver is a multi-monitor screensaver with 52 modes. It runs on Windows (Win32 app) and on
+DualSaver is a multi-monitor screensaver with 53 modes. It runs on Windows (Win32 app) and on
 Linux and macOS (SDL3 app, XScreenSaver module, macOS `.saver`), and in the browser (WebAssembly). This file says
 where code goes, which rules it must follow, and how to prove a change works.
 
@@ -76,7 +76,7 @@ Savers register themselves at static-init time; nothing else needs editing to di
 
 ```cpp
 REGISTER_SCREENSAVER(
-    52,                              // unique ID, 0..63
+    53,                              // unique ID, 0..63
     L"Display Name",                 // shown in the config UI
     "codename",                      // primary CLI name
     { "alias1", "alias2" },          // extra CLI aliases
@@ -98,7 +98,7 @@ with `gfx/Overlay.h`.
 The same saver can run on several monitors at once. Keep all state in a struct:
 
 ```cpp
-auto& s = data->GetCustomState<MySaverState>(52);  // same ID as the registration
+auto& s = data->GetCustomState<MySaverState>(53);  // same ID as the registration
 ```
 
 It is created on first use, reset on mode switch and separate per monitor.
@@ -176,7 +176,7 @@ WebGL; `web/settings.js` builds the controls. Savers drawn over the desktop get 
 
    void RenderMySaver(const Frame& frame, ScreenData* data) {
        if (frame.width <= 0 || frame.height <= 0) return;
-       auto& s = data->GetCustomState<MySaverState>(52);
+       auto& s = data->GetCustomState<MySaverState>(53);
 
        const int vH = 270;
        const int vW = (270 * frame.width / frame.height + 1) & ~1;
@@ -196,7 +196,7 @@ WebGL; `web/settings.js` builds the controls. Savers drawn over the desktop get 
        PresentScaledPixels(frame, 0, 0, frame.width, frame.height, s.fb.data(), s.vW, s.vH);
    }
 
-   REGISTER_SCREENSAVER(52, L"My Saver", "mysaver", { "alias" }, WRAP_FRAME(RenderMySaver), {});
+   REGISTER_SCREENSAVER(53, L"My Saver", "mysaver", { "alias" }, WRAP_FRAME(RenderMySaver), {});
    ```
 
 3. **Settings (optional):** add `settings/<Name>Settings.h/.cpp` returning a
@@ -234,7 +234,7 @@ WebGL; `web/settings.js` builds the controls. Savers drawn over the desktop get 
 | Benchmark 1080p / 4K / on screen | `DualScreenSaver.exe --benchmark` / `--benchmark 4k` / `--benchmark visual` (same flags for `dualsaver`) |
 | Benchmark only some savers, any number, by name or ID (fast check of one change) | `just bench blood,melt` / `DualScreenSaver.exe --benchmark [4k] blood,melt,12` |
 | Benchmark the Transparent option (Windows): time with keying, share of the screen changed | `DualScreenSaver.exe --benchmark transparent [4k]` |
-| Run one mode in a window | `DualScreenSaver.exe <alias>` |
+| Windows: run one mode, fullscreen on every monitor | `DualScreenSaver.exe <alias>` |
 | Install Emscripten into `build/emsdk` (once) / build and smoke-test the browser version / serve it locally | `just web-setup` / `just web` / `just web-serve` |
 | Frame times of the browser version in Node | `node tests/web_smoke.mjs build/web-release/site --bench` |
 
@@ -254,6 +254,7 @@ run CMake from a `vcvars64.bat` environment, as the `just cmake-*` recipes do.
 CTest tests:
 - `rubik_solver`: the Rubik saver's solver returns a solved cube for many scrambles.
 - `fluid_solver`: the Blood saver's fluid stays on the screen and out of windows, at any aspect ratio and amount.
+- `black_hole`: the Black Hole saver's whole cycle: partial redraws equal full ones, every change is reported, few desktop copies.
 - `settings_store`: INI settings round trip.
 - `retro_canvas`: arcade drawing helpers (clipping, glyphs, neon border, sparkles, popups) and `CatchUpSteps`.
 - `overlay`: transparent saver helpers (keying out black in all three looks, premultiplied blending, `OverlayDamage`).
