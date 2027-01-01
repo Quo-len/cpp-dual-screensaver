@@ -94,7 +94,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 	case WM_ACTIVATEAPP:
 		// Another app took the keyboard (Win+Tab, Win key, a notification): the saver would
 		// keep covering the screen while keys went to that app, so it quits instead.
-		if (!wParam && data && !data->isPreview) PostQuitMessage(0);
+		if (!wParam && data && !data->isPreview && !MonitorWindows().empty()) PostQuitMessage(0);
 		break;
 	case WM_DISPLAYCHANGE:
 		if (data && !data->isPreview) RequestMonitorReconcile();

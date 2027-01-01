@@ -715,6 +715,18 @@ const std::vector<HWND>& MonitorWindows()
 	return s_windows;
 }
 
+// Between live benchmark modes the next saver may need a different window style and capture hooks.
+void CloseMonitorWindows()
+{
+	s_removingWindows = true;
+	std::vector<HWND> windows;
+	windows.swap(s_windows);
+	for (HWND hwnd : windows) DestroyWindow(hwnd);
+	s_removingWindows = false;
+	s_watch = {};
+	ShowCursor(TRUE);
+}
+
 void RequestMonitorReconcile()
 {
 	s_reconcileRequested = true;

@@ -1,4 +1,6 @@
 #include "Benchmark.h"
+#include "host/Host.h"
+#include "Settings.h"
 #include "HostScreen.h"
 #include "dual-screensaver.h"
 #include "SystemMetrics.h"
@@ -7,6 +9,9 @@
 #include "PixelCanvas.h"
 
 #include <iostream>
+#include <deque>
+#include <chrono>
+#include <thread>
 #include <fstream>
 #include <sstream>
 #include <vector>
@@ -39,6 +44,156 @@ struct BenchResult {
 
 static bool s_abortVisual = false;
 
+static double CpuMs(bool mainThread = false)
+{
+	FILETIME created{}, exited{}, kernel{}, user{};
+	if (mainThread) GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user);
+	else GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
+	auto ticks = [](FILETIME t) {
+		return (static_cast<ULONGLONG>(t.dwHighDateTime) << 32) | t.dwLowDateTime;
+	};
+	return static_cast<double>(ticks(kernel) + ticks(user)) / 10000.0;
+}
+
+namespace {
+
+struct CpuSample {
+	double wall;
+	double process;
+	double main;
+};
+
+// Sample on the UI thread. The process includes that thread and all render and capture workers.
+class CpuMeter {
+public:
+	CpuMeter() {
+		LARGE_INTEGER frequency;
+		QueryPerformanceFrequency(&frequency);
+		msPerTick = 1000.0 / frequency.QuadPart;
+		SYSTEM_INFO info;
+		GetSystemInfo(&info);
+		percent = 100.0 / (std::max)(1ul, info.dwNumberOfProcessors);
+		first = Read();
+		recent.push_back(first);
+	}
+
+	void Sample() {
+		const CpuSample now = Read();
+		recent.push_back(now);
+		// The F5 HUD samples at about 200 ms. Keep that peak as well as the one-second peaks.
+		while (now.wall - recent[shortStart + 1].wall >= 200.0) ++shortStart;
+		const CpuSample& shortFrom = recent[shortStart];
+		const double shortSpan = now.wall - shortFrom.wall;
+		if (shortSpan >= 200.0) peakShort = (std::max)(peakShort, (now.process - shortFrom.process) * percent / shortSpan);
+		while (now.wall - recent[1].wall >= 1000.0) {
+			recent.pop_front();
+			--shortStart;
+		}
+		const CpuSample& from = recent.front();
+		const double span = now.wall - from.wall;
+		if (span >= 1000.0) {
+			peakProcess = (std::max)(peakProcess, (now.process - from.process) * percent / span);
+			peakMain = (std::max)(peakMain, (now.main - from.main) * percent / span);
+		}
+	}
+
+	double Elapsed() const { return recent.back().wall - first.wall; }
+	double ProcessTime() const { return recent.back().process - first.process; }
+	void Report(std::ostream& out) const {
+		const double scale = percent / (std::max)(0.001, Elapsed());
+		out << std::fixed << std::setprecision(2)
+		    << std::setw(9) << ProcessTime() * scale << std::setw(9) << (recent.back().main - first.main) * scale;
+		if (Elapsed() >= 1000.0) out << std::setw(9) << peakProcess << std::setw(9) << peakMain;
+		else out << std::setw(9) << "-" << std::setw(9) << "-";
+		if (Elapsed() >= 200.0) out << std::setw(9) << peakShort;
+		else out << std::setw(9) << "-";
+	}
+
+private:
+	CpuSample Read() const {
+		LARGE_INTEGER now;
+		QueryPerformanceCounter(&now);
+		return { now.QuadPart * msPerTick, CpuMs(), CpuMs(true) };
+	}
+	double msPerTick, percent;
+	double peakProcess = 0, peakMain = 0, peakShort = 0;
+	size_t shortStart = 0;
+	CpuSample first{};
+	std::deque<CpuSample> recent;
+};
+
+constexpr const char* CPU_HEADER = "  Process     Main  Proc 1s  Main 1s Proc .2s";
+constexpr const char* CPU_NOTE = "Measured CPU % of machine: process (includes main), main thread, rolling peaks over 1 s and 200 ms (- if shorter).\n";
+
+} // namespace
+
+int RunLiveBenchmark(const std::vector<int>& modes, int seconds)
+{
+	std::ofstream report("benchmark_report.txt");
+	if (!report) return 1;
+	HANDLE mutex = CreateMutexW(nullptr, FALSE, L"Local\\DualSaverInstanceMutex");
+	if (!mutex || GetLastError() == ERROR_ALREADY_EXISTS) {
+		if (mutex) CloseHandle(mutex);
+		report << "Cannot start live benchmark while another saver is running.\n";
+		return 1;
+	}
+	report << "LIVE: " << seconds << " s per saver on all monitors, including desktop capture and presentation.\n"
+	       << CPU_NOTE << "Draw times use the slowest monitor each frame. FPS counts host frames.\n"
+	       << "Mode                  Avg ms   P95 ms     FPS" << CPU_HEADER << "   Displays\n";
+	int result = 0;
+	for (const auto& def : ScreensaverRegistry::GetAll()) {
+		if (!modes.empty() && std::find(modes.begin(), modes.end(), def.id) == modes.end()) continue;
+		g_ModePrimary = g_ModeSecondary = def.id;
+		SeedRand(12345);
+		CreateMonitorWindows(false);
+		if (MonitorWindows().empty()) {
+			StopDesktopWatch();
+			CloseMonitorWindows();
+			report << "No monitor windows opened.\n";
+			result = 1;
+			break;
+		}
+		std::vector<double> draws;
+		double total = 0.0;
+		CpuMeter cpu;
+		bool complete = false;
+		RunFrameLoop([&]() {
+			double slowest = 0.0;
+			for (HWND hwnd : MonitorWindows()) {
+				auto* screen = reinterpret_cast<HostScreen*>(GetWindowLongPtr(hwnd, GWLP_USERDATA));
+				if (screen) slowest = (std::max)(slowest, screen->lastRenderTimeMs);
+			}
+			draws.push_back(slowest);
+			total += slowest;
+			cpu.Sample();
+			complete = cpu.Elapsed() >= seconds * 1000.0;
+			return complete;
+		});
+		if (!draws.empty()) {
+			std::sort(draws.begin(), draws.end());
+			report << std::left << std::setw(20) << def.codeName << std::right << std::fixed << std::setprecision(2)
+			       << std::setw(8) << total / draws.size() << std::setw(9) << draws[draws.size() * 95 / 100]
+			       << std::setw(8) << draws.size() * 1000.0 / cpu.Elapsed();
+			cpu.Report(report);
+			for (HWND hwnd : MonitorWindows()) {
+				RECT rect{};
+				GetClientRect(hwnd, &rect);
+				report << "  " << rect.right << "x" << rect.bottom;
+			}
+			report << '\n';
+			report.flush();
+		}
+		CloseMonitorWindows();
+		if (!complete) {
+			report << "Stopped early during " << def.codeName << ".\n";
+			result = 3;
+			break;
+		}
+	}
+	CloseHandle(mutex);
+	return result;
+}
+
 static LRESULT CALLBACK BenchWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
 	if (msg == WM_KEYDOWN && wParam == VK_ESCAPE) {
@@ -53,7 +208,7 @@ static LRESULT CALLBACK BenchWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM 
 	return DefWindowProc(hWnd, msg, wParam, lParam);
 }
 
-int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, bool visual, bool transparent, const std::vector<int>& modes)
+int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, bool visual, bool transparent, const std::vector<int>& modes, bool paced)
 {
 	AllocConsole();
 	FILE* fDummy;
@@ -68,7 +223,7 @@ int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, bool 
 
 	// Headless runs draw as fast as they can, but the savers see the 30 fps clock of real use:
 	// without it one that starts slowly would be measured before it shows anything.
-	const uint64_t clockStart = NowMs();
+	constexpr uint64_t clockStart = 100000;
 	auto setFrameClock = [&](int frame) {
 		if (!visual) SetTestClock(true, clockStart + static_cast<uint64_t>(frame) * 33);
 	};
@@ -85,13 +240,15 @@ int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, bool 
 	std::stringstream header;
 	header << "\n"
 	       << "==========================================================================================================\n"
-	       << "                         DUAL SCREENSAVER " << (visual ? "VISUAL SHOWCASE &" : "HEADLESS") << " BENCHMARK\n"
+	       << "                         DUAL SCREENSAVER " << (visual ? "VISUAL SHOWCASE &" : (paced ? "PACED HEADLESS" : "HEADLESS")) << " BENCHMARK\n"
 	       << "                Resolution: " << width << "x" << height 
 	       << " | Frames: " << benchFrames << " (" << warmupFrames << " warmup) | Engine: Win32 GDI (0% GPU)\n"
 	       << (transparent ? "                Transparent: savers with the option, keying out black included in the time\n" : "")
 	       << "==========================================================================================================\n"
-	       << " #   Renderer Name                 Avg (ms)   P95 (ms)   Max FPS   CPU %     RAM (MB)   GDI Leaks  Status     "
-	       << (transparent ? "Changed" : "") << "\n"
+	       << CPU_NOTE << "30fps and Peak30 estimate one display at 30 FPS, average and busiest 30 consecutive frames.\n"
+	       << " #   Renderer Name                 Avg (ms)   P95 (ms)   Max FPS   30fps   Peak30    RAM (MB)   GDI Leaks  Status    "
+	       << CPU_HEADER
+	       << (transparent ? " Changed" : "") << "\n"
 	       << "----------------------------------------------------------------------------------------------------------\n";
 	logBoth(header.str());
 
@@ -140,8 +297,7 @@ int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, bool 
 	LARGE_INTEGER totalStart, totalEnd;
 	QueryPerformanceCounter(&totalStart);
 
-	FILETIME overallFtCreate, overallFtExit, overallK0, overallU0;
-	GetProcessTimes(GetCurrentProcess(), &overallFtCreate, &overallFtExit, &overallK0, &overallU0);
+	const double sessionStartMs = CpuMs();
 	DWORD initialGdiHandles = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
 	DWORD peakGdiHandles = initialGdiHandles;
 
@@ -157,6 +313,7 @@ int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, bool 
 		if (transparent && (!def || !def->transparentOption)) continue;
 		DWORD gdiInitial = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
 
+		if (!visual) SeedRand(12345);
 		setFrameClock(0);
 		HostScreen* data = new HostScreen();
 		data->isPrimary = true;
@@ -210,8 +367,11 @@ int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, bool 
 		DWORD gdiMidPoint = 0;
 		int halfFrames = benchFrames / 2;
 
-		FILETIME ftCreate, ftExit, k0, u0, k1, u1;
-		GetProcessTimes(GetCurrentProcess(), &ftCreate, &ftExit, &k0, &u0);
+		constexpr int fps = 30;
+		double samples[fps] = {};
+		CpuMeter cpu;
+		double peakMs = 0.0;
+		const auto start = std::chrono::steady_clock::now();
 
 		for (int f = 0; f < benchFrames; ++f) {
 			if (s_abortVisual) break;
@@ -268,9 +428,19 @@ int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, bool 
 					DispatchMessage(&msg);
 				}
 			}
+			if (paced) std::this_thread::sleep_until(start + std::chrono::microseconds((f + 1) * 1000000LL / fps));
+			cpu.Sample();
+			const double now = cpu.ProcessTime();
+			double& previous = samples[frameTimes.size() % fps];
+			if (frameTimes.size() >= fps) peakMs = (std::max)(peakMs, now - previous);
+			previous = now;
 		}
 
-		GetProcessTimes(GetCurrentProcess(), &ftCreate, &ftExit, &k1, &u1);
+		if (s_abortVisual || frameTimes.empty()) {
+			delete data;
+			break;
+		}
+		const double procMs = cpu.ProcessTime();
 		DWORD gdiAfterBench = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
 
 		// Compute RAM
@@ -278,20 +448,9 @@ int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, bool 
 		GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc));
 		double ramMB = (double)pmc.WorkingSetSize / (1024.0 * 1024.0);
 
-		// Compute CPU utilization % during the loop
-		ULARGE_INTEGER ku0, uu0, ku1, uu1;
-		ku0.LowPart = k0.dwLowDateTime; ku0.HighPart = k0.dwHighDateTime;
-		uu0.LowPart = u0.dwLowDateTime; uu0.HighPart = u0.dwHighDateTime;
-		ku1.LowPart = k1.dwLowDateTime; ku1.HighPart = k1.dwHighDateTime;
-		uu1.LowPart = u1.dwLowDateTime; uu1.HighPart = u1.dwHighDateTime;
-
-		ULONGLONG proc100ns = (ku1.QuadPart - ku0.QuadPart) + (uu1.QuadPart - uu0.QuadPart);
-		double procMs = (double)proc100ns / 10000.0;
-		double cpuPercent = (totalMs > 0.0) ? ((procMs / totalMs) * 100.0 / (double)numCores) : 0.0;
-		double maxSingleCore = 100.0 / (double)numCores;
-		if (cpuPercent > maxSingleCore) cpuPercent = maxSingleCore;
-
-		peakCpuPercent = (std::max)(peakCpuPercent, cpuPercent);
+		const double cpuPercent = procMs * fps / (10.0 * numCores * benchFrames);
+		const double peak = benchFrames >= fps ? peakMs / (10.0 * numCores) : cpuPercent;
+		peakCpuPercent = (std::max)(peakCpuPercent, peak);
 		sumCpuPercent += cpuPercent;
 		screensaverCount++;
 
@@ -303,10 +462,9 @@ int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, bool 
 		delete data;
 
 		// Compute metrics
-		double avgMs = totalMs / (double)benchFrames;
+		double avgMs = totalMs / benchFrames;
 		std::sort(frameTimes.begin(), frameTimes.end());
-		int p95Index = (int)((double)benchFrames * 0.95);
-		if (p95Index >= benchFrames) p95Index = benchFrames - 1;
+		const size_t p95Index = static_cast<size_t>(benchFrames * 0.95);
 		double p95Ms = frameTimes[p95Index];
 		double maxFps = (avgMs > 0.0001) ? (1000.0 / avgMs) : 99999.0;
 
@@ -352,11 +510,14 @@ int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, bool 
 		     << std::setw(7) << avgMs << " ms"
 		     << std::setw(8) << p95Ms << " ms"
 		     << std::setw(9) << (int)maxFps
-		     << std::setw(7) << std::setprecision(1) << cpuPercent << " %"
+		     << std::setw(7) << cpuPercent << " %"
+		     << std::setw(7) << peak << " %"
 		     << std::setw(8) << std::setprecision(1) << ramMB << " MB"
 		     << std::setw(11) << res.gdiLeaks << "  "
 		     << std::left << std::setw(10) << res.status;
-		if (transparent) line << std::right << std::setw(6) << std::setprecision(1) << res.changedPct << " %";
+		line << std::right;
+		cpu.Report(line);
+		if (transparent) line << std::setw(6) << std::setprecision(1) << res.changedPct << " %";
 		line << "\n";
 		logBoth(line.str());
 	}
@@ -371,19 +532,10 @@ int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, bool 
 		DestroyWindow(benchWnd);
 	}
 
-	FILETIME overallK1, overallU1;
-	GetProcessTimes(GetCurrentProcess(), &overallFtCreate, &overallFtExit, &overallK1, &overallU1);
+	const double totalProcCpuMs = CpuMs() - sessionStartMs;
 	ProcessMetrics finalMetrics = SystemMetrics::GetCurrentMetrics();
 	if (finalMetrics.gdiHandles > peakGdiHandles) peakGdiHandles = finalMetrics.gdiHandles;
 
-	ULARGE_INTEGER o_ku0, o_uu0, o_ku1, o_uu1;
-	o_ku0.LowPart = overallK0.dwLowDateTime; o_ku0.HighPart = overallK0.dwHighDateTime;
-	o_uu0.LowPart = overallU0.dwLowDateTime; o_uu0.HighPart = overallU0.dwHighDateTime;
-	o_ku1.LowPart = overallK1.dwLowDateTime; o_ku1.HighPart = overallK1.dwHighDateTime;
-	o_uu1.LowPart = overallU1.dwLowDateTime; o_uu1.HighPart = overallU1.dwHighDateTime;
-
-	ULONGLONG totalProc100ns = (o_ku1.QuadPart - o_ku0.QuadPart) + (o_uu1.QuadPart - o_uu0.QuadPart);
-	double totalProcCpuMs = (double)totalProc100ns / 10000.0;
 	double overallAppCpuAvg = (totalDurationSec > 0.0) ? ((totalProcCpuMs / (totalDurationSec * 1000.0)) * 100.0 / (double)numCores) : 0.0;
 	double perModeAvgCpu = (screensaverCount > 0) ? (sumCpuPercent / (double)screensaverCount) : 0.0;
 	int totalScreensaverLeaks = 0;
@@ -399,8 +551,8 @@ int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, bool 
 	        << "==========================================================================================================\n"
 	        << "                         OVERALL APPLICATION RESOURCE UTILIZATION\n"
 	        << "==========================================================================================================\n"
-	        << " Process CPU Usage   : Overall Session Avg: " << std::setprecision(1) << overallAppCpuAvg 
-	        << "% (Active Mode Avg: " << perModeAvgCpu << "%, Peak: " << peakCpuPercent << "%)\n"
+	        << " Process CPU Usage   : Session avg (includes warmup): " << std::setprecision(1) << overallAppCpuAvg
+	        << "% (30 FPS estimate, mode avg: " << perModeAvgCpu << "%, peak: " << peakCpuPercent << "%)\n"
 	        << "                       Total Process CPU Time: " << (int)totalProcCpuMs << " ms (" << numCores << " CPU cores detected)\n"
 	        << " Memory / RAM        : Working Set: " << std::setprecision(1) << finalMetrics.ramMB
 	        << " MB | Peak Working Set: " << finalMetrics.peakRamMB 

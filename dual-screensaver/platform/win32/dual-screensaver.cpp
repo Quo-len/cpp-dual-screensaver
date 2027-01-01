@@ -56,7 +56,7 @@ int RunGoldenFromArgs()
 	return known ? RunGolden(file, update, modes) : 2;
 }
 
-// --benchmark [4k] [visual] [transparent] [savers]: words that are none of the options name the
+// --benchmark [4k] [long] [visual|live|paced] [transparent] [savers]: words that are none of the options name the
 // savers to run, separated by spaces or commas; without any, all run.
 int RunBenchmarkFromArgs(const wchar_t* cmdLine)
 {
@@ -64,14 +64,25 @@ int RunBenchmarkFromArgs(const wchar_t* cmdLine)
 	const std::initializer_list<const wchar_t*> size720 = { L"720" };
 	const std::initializer_list<const wchar_t*> show = { L"visual", L"show", L"gui", L"window" };
 	const std::initializer_list<const wchar_t*> keying = { L"transparent" };
+	const std::initializer_list<const wchar_t*> extended = { L"long" };
 
 	std::vector<int> modes;
+	bool live = false;
+	bool paced = false;
 	std::wistringstream words(cmdLine);
 	std::wstring word;
 	while (words >> word) {
+		if (word == L"paced") {
+			paced = true;
+			continue;
+		}
+		if (word == L"live") {
+			live = true;
+			continue;
+		}
 		if (word[0] == L'-' || word[0] == L'/' || HasArg(word.c_str(), { L"1080" })) continue;
 		if (HasArg(word.c_str(), size4K) || HasArg(word.c_str(), size720) || HasArg(word.c_str(), show) ||
-			HasArg(word.c_str(), keying)) continue;
+			HasArg(word.c_str(), keying) || HasArg(word.c_str(), extended)) continue;
 		const std::string name = Narrow(word);
 		if (!ScreensaverRegistry::AddModes(name, modes)) {
 			// The report is where the results are read, so an old one must not pass for this run's.
@@ -80,6 +91,18 @@ int RunBenchmarkFromArgs(const wchar_t* cmdLine)
 		}
 	}
 
+	if (paced && (live || HasArg(cmdLine, show))) {
+		std::ofstream("benchmark_report.txt") << "Paced runs are headless.\n";
+		return 2;
+	}
+	if (live) {
+		if (HasArg(cmdLine, show) || HasArg(cmdLine, keying) || HasArg(cmdLine, size4K) || HasArg(cmdLine, size720)) {
+			std::ofstream("benchmark_report.txt") << "Live runs use the current monitors and saved transparency settings.\n";
+			return 2;
+		}
+		RegisterScreenWindowClass(hInst);
+		return RunLiveBenchmark(modes, HasArg(cmdLine, extended) ? 50 : 10);
+	}
 	int width = 1920;
 	int height = 1080;
 	if (HasArg(cmdLine, size4K)) {
@@ -90,7 +113,8 @@ int RunBenchmarkFromArgs(const wchar_t* cmdLine)
 		width = 1280;
 		height = 720;
 	}
-	return RunBenchmark(width, height, 25, 75, HasArg(cmdLine, show), HasArg(cmdLine, keying), modes);
+	const int frames = HasArg(cmdLine, extended) ? 1500 : (paced ? 300 : 75);
+	return RunBenchmark(width, height, 25, frames, HasArg(cmdLine, show), HasArg(cmdLine, keying), modes, paced);
 }
 
 // "DualScreenSaver matrix" shows one saver on every display and "DualScreenSaver matrix fire"

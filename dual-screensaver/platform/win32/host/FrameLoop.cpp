@@ -300,7 +300,7 @@ void PresentWindow(HWND hWnd, HostScreen* data)
 	if (updateRgn) DeleteObject(updateRgn);
 }
 
-int RunFrameLoop()
+int RunFrameLoop(const std::function<bool()>& stopAfterFrame)
 {
 	HANDLE hTimer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
 	if (!hTimer) {
@@ -369,6 +369,7 @@ int RunFrameLoop()
 			nextTickQpc = (now - nextTickQpc > frameTicks * 3) ? now + frameTicks : nextTickQpc + frameTicks;
 			RefreshDesktopPlatforms();
 			RenderFrames(MonitorWindows());
+			if (stopAfterFrame && stopAfterFrame()) break;
 		}
 
 		LONGLONG remainingQpc = nextTickQpc - QpcNow();

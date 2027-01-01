@@ -2,6 +2,7 @@
 // The Win32 screensaver host: one topmost window per monitor (or a child of the Control Panel
 // preview), each rendering its saver at 30 fps into a back buffer.
 #include "framework.h"
+#include <functional>
 #include <vector>
 
 struct HostScreen;
@@ -17,6 +18,7 @@ HWND CreateScreenWindow(const RECT& rect, bool isPrimary, HWND parent = nullptr)
 // Monitors.cpp: the set of fullscreen windows, one per monitor.
 // Opens a window on every monitor, or one 3840x2160 window when force4K is set.
 void CreateMonitorWindows(bool force4K);
+void CloseMonitorWindows();
 const std::vector<HWND>& MonitorWindows();
 // Asks the frame loop to match the windows to the monitors again (after WM_DISPLAYCHANGE).
 void RequestMonitorReconcile();
@@ -33,7 +35,7 @@ void RenderFrames(const std::vector<HWND>& windows);
 // Copies the invalid parts of the window from its back buffer.
 void PresentWindow(HWND hwnd, HostScreen* data);
 // Pumps messages and renders every monitor window at 30 fps until WM_QUIT; returns its code.
-int RunFrameLoop();
+int RunFrameLoop(const std::function<bool()>& stopAfterFrame = {});
 
 // DebugHud.cpp: the F5 performance overlay.
 void DrawDebugHUD(HDC hdc, HostScreen* data, int width, int height, int mode);

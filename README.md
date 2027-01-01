@@ -260,10 +260,23 @@ the random pool, **←/→** move the last-used slider (hold **Shift** for ten s
 | `/p <HWND>`               | Renders preview inside parent window handle                        | `DualScreenSaver.exe /p 123456`             |
 | `/debug`                  | Launches with live Performance HUD overlay enabled by default      | `DualScreenSaver.exe /debug`                |
 | `--benchmark [4k]`        | Runs headless benchmark & GDI leak test on all modes (1080p or 4K) | `DualScreenSaver.exe --benchmark 4k`        |
+| `--benchmark live [long] [modes]` | Runs the normal 30 FPS host on every monitor for 10 seconds per mode, or 50 with `long`. Input stops the suite. | `DualScreenSaver.exe --benchmark live blood,blackhole,snow` |
+| `--benchmark paced [long] [modes]` | Limits headless drawing to 30 FPS for 300 frames, or 1,500 with `long`. | `DualScreenSaver.exe --benchmark paced blood,blackhole,snow` |
 | `--benchmark [4k] <modes>` | Benchmarks only the modes you name, as many as you like: names or numbers, separated by commas or spaces | `DualScreenSaver.exe --benchmark blood,melt,12` |
 | `--benchmark visual [4k]` | Runs on-screen visual benchmark showcase (1080p or 4K)             | `DualScreenSaver.exe --benchmark visual 4k` |
 | `--benchmark transparent [4k]` | Benchmarks the savers with a Transparent option, see-through mode on | `DualScreenSaver.exe --benchmark transparent` |
 | `<mode1> [mode2]`         | Launch immediately with specific modes by name                     | `DualScreenSaver.exe matrix earth`          |
+
+Windows benchmarks replace `benchmark_report.txt` on each run. Keep the same settings and displays when comparing builds.
+Use `just bench long` for 1,500 measured frames per saver after 25 warmup frames. Headless runs use a fixed seed and simulated clock.
+The measured process and main-thread percentages reflect the uncapped loop. `30fps` and `Peak30` estimate the CPU cost of one
+display at 30 FPS using the average and busiest 30 consecutive frames. Short runs can be noisy because Windows accounts for CPU time in ticks.
+
+Compare `just bench paced blood,blackhole,snow` with `just bench-live blood,blackhole,snow` for a fullscreen test at the same target rate.
+Use `just bench-live long` to include the slower phases of every saver.
+Each mode runs on all displays at their current sizes. Draw times show the slowest display per frame. Process CPU includes the
+main thread, other displays, desktop capture and presentation work in DualSaver. Windows compositor work in other processes is excluded.
+Both reports give rolling one-second peaks and a shorter process peak near the F5 HUD's 200 ms sampling interval.
 
 > [!TIP]
 > **Live Diagnostics HUD**: Press **`F5`** while the screensaver runs to toggle the Performance HUD (frame time,
@@ -320,6 +333,8 @@ just run <mode>          # Launch specific mode (e.g., just run matrix)
 just run 4k <mode>       # Launch specific mode in 4K (e.g., just run 4k bonsai)
 just modes               # List all available animation modes
 just bench               # Run headless benchmark at 1080p
+just bench long          # Windows, 1,500 frames per mode
+just bench-live blood    # Windows, fullscreen on all monitors for 10 seconds
 just bench 4k            # Run headless benchmark in 4K (3840x2160)
 just bench <modes>       # Benchmark any modes you name, one or many (e.g., just bench blood or just bench perlin,curl,12)
 just bench 4k <modes>    # The same in 4K

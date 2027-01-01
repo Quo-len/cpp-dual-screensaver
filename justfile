@@ -152,6 +152,11 @@ bench-visual *args: build
     Start-Process -FilePath "{{bin}}" -ArgumentList ("--benchmark visual " + "{{args}}").Trim() -Wait -NoNewWindow
     @Get-Content benchmark_report.txt
 
+# Time the real Windows saver on every monitor for 10 seconds per mode (50 with long). Input stops the suite.
+[windows]
+bench-live *args: build
+    $p = Start-Process -FilePath "{{bin}}" -ArgumentList ("--benchmark live " + "{{args}}").Trim() -Wait -PassThru; Get-Content benchmark_report.txt; exit $p.ExitCode
+
 [unix]
 bench-visual *args: build
     {{app}} --benchmark visual {{args}}
