@@ -58,6 +58,7 @@ struct MeltPatch {
     std::vector<MeltCol> cols;
     std::vector<uint32_t> px; // 0x00RRGGBB rows, size = srcW * srcH
     std::vector<MeltStreak> streaks;
+    std::vector<uint32_t> frozenDrips;
 
     bool anchored = false;
     uint64_t anchorOwner = 0;
@@ -411,6 +412,7 @@ bool SpawnPatch(MeltState& s, ScreenData* data, int frameW, int frameH, bool pre
     slot->fadeProgress = 0.0f;
     slot->visualChanged = true;
     slot->streaks.clear();
+    slot->frozenDrips.clear();
 
     BuildColumns(*slot, frameW, floorY);
 
@@ -541,6 +543,52 @@ void AdvancePatch(MeltPatch& p, float dt, int floorY) {
     }
 }
 
+template <typename Put>
+void ShadeDrip(const MeltPatch& p, const MeltCol& col, int localY, int cx0, int cx1, Put put) {
+    const int srcW = p.src.right - p.src.left;
+    const int srcH = p.src.bottom - p.src.top;
+    const int drop = col.curDrop;
+    const int distY = (std::min)(srcH - 1, (localY * 3) / 5);
+    const int smearY = (std::max)(0, distY - 6);
+    const int stretchY = (localY * (std::min)(srcH - 1, 20)) / (std::max)(1, drop);
+    static constexpr int kRipple[4] = { -1, 0, 1, 0 };
+    const int ripple = kRipple[((localY >> 2) + (col.x0 >> 1)) & 3];
+
+    const int distToDrop = drop - localY;
+    const int shade = (distToDrop <= 10)
+        ? (110 + (distToDrop - 1) * 105 / 9)
+        : 215;
+
+    const uint32_t* row1 = p.px.data() + static_cast<size_t>(distY) * srcW;
+    const uint32_t* row2 = p.px.data() + static_cast<size_t>(smearY) * srcW;
+    const uint32_t* row3 = p.px.data() + static_cast<size_t>(stretchY) * srcW;
+
+    for (int x = cx0; x < cx1; ++x) {
+        const int sx = std::clamp((x - p.src.left) + ripple, 0, srcW - 1);
+        const uint32_t c1 = row1[sx], c2 = row2[sx], c3 = row3[sx];
+        auto shaded = [&](uint32_t mask) {
+            const uint32_t mean = ((2u * (c1 & mask) + (c2 & mask) + (c3 & mask)) >> 2) & mask;
+            return ((mean * static_cast<uint32_t>(shade)) >> 8) & mask;
+        };
+        const uint32_t rgb = shaded(0xFF00FFu) | shaded(0x00FF00u);
+        put(x, rgb);
+    }
+}
+
+// After the columns stop moving, fading changes only the opacity.
+void FreezeDrips(MeltPatch& p) {
+    const int width = p.src.right - p.src.left;
+    int rows = 0;
+    for (const MeltCol& col : p.cols) rows = (std::max)(rows, col.curDrop);
+    p.frozenDrips.resize(static_cast<size_t>(rows) * width);
+    for (const MeltCol& col : p.cols) {
+        for (int y = 0; y < col.curDrop; ++y) {
+            uint32_t* row = p.frozenDrips.data() + static_cast<size_t>(y) * width;
+            ShadeDrip(p, col, y, col.x0, col.x1, [&](int x, uint32_t rgb) { row[x - p.src.left] = rgb; });
+        }
+    }
+}
+
 void DrawPatch(const Frame& frame, const MeltPatch& p, const IRect& clip) {
     if (p.phase == PatchPhase::Inactive || p.phase == PatchPhase::WaitingCopy || p.px.empty()) return;
 
@@ -578,33 +626,20 @@ void DrawPatch(const Frame& frame, const MeltPatch& p, const IRect& clip) {
                     const int finalAlpha = (topFeather * colAlphaScale) / 255;
                     if (finalAlpha <= 0) continue;
 
-                    const int distY = (std::min)(srcH - 1, (localY * 3) / 5);
-                    const int smearY = (std::max)(0, distY - 6);
-                    const int stretchY = (localY * (std::min)(srcH - 1, 20)) / (std::max)(1, drop);
-                    static constexpr int kRipple[4] = { -1, 0, 1, 0 };
-                    const int ripple = kRipple[((localY >> 2) + (col.x0 >> 1)) & 3];
-
-                    const int distToDrop = drop - localY;
-                    const int shade = (distToDrop <= 10)
-                        ? (110 + (distToDrop - 1) * 105 / 9)
-                        : 215;
-
-                    const uint32_t* row1 = p.px.data() + static_cast<size_t>(distY) * srcW;
-                    const uint32_t* row2 = p.px.data() + static_cast<size_t>(smearY) * srcW;
-                    const uint32_t* row3 = p.px.data() + static_cast<size_t>(stretchY) * srcW;
-
-                    for (int x = cx0; x < cx1; ++x) {
-                        const int sx = std::clamp((x - p.src.left) + ripple, 0, srcW - 1);
-                        const uint32_t c1 = row1[sx], c2 = row2[sx], c3 = row3[sx];
-                        auto shaded = [&](uint32_t mask) {
-                            const uint32_t mean = ((2u * (c1 & mask) + (c2 & mask) + (c3 & mask)) >> 2) & mask;
-                            return ((mean * static_cast<uint32_t>(shade)) >> 8) & mask;
-                        };
-                        const uint32_t rgb = shaded(0xFF00FFu) | shaded(0x00FF00u);
+                    if (!p.frozenDrips.empty()) {
+                        const uint32_t* rgb = p.frozenDrips.data() + static_cast<size_t>(localY) * srcW + (cx0 - p.src.left);
+                        if (finalAlpha == 255) {
+                            for (int x = cx0; x < cx1; ++x) dstRow[x] = 0xFF000000u | rgb[x - cx0];
+                        } else {
+                            BlendRow(dstRow + cx0, rgb, cx1 - cx0, static_cast<uint8_t>(finalAlpha));
+                        }
+                        continue;
+                    }
+                    ShadeDrip(p, col, localY, cx0, cx1, [&](int x, uint32_t rgb) {
                         if (finalAlpha == 255) dstRow[x] = 0xFF000000u | rgb;
                         else BlendPremul(dstRow[x], PremulARGB(static_cast<uint8_t>(finalAlpha),
                             static_cast<uint8_t>(rgb >> 16), static_cast<uint8_t>(rgb >> 8), static_cast<uint8_t>(rgb)));
-                    }
+                    });
                 } else if (g_MeltStyle == MELT_STYLE_VOID) {
                     int gapAlpha = (localY < 4) ? (70 + localY * 45) : 235;
                     gapAlpha = (gapAlpha * colAlphaScale) / 255;
@@ -747,6 +782,8 @@ void RenderMelt(const Frame& frame, ScreenData* data) {
 
     for (MeltPatch& p : s.pool) {
         AdvancePatch(p, dt, floorY);
+        if (g_MeltStyle == MELT_STYLE_DRIPS && p.phase == PatchPhase::Fading && p.frozenDrips.empty())
+            FreezeDrips(p);
         if (p.visualChanged) {
             if (p.phase != PatchPhase::WaitingCopy) {
                 s.damage.Add(p.bounds);
