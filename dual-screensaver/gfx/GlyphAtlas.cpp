@@ -22,17 +22,14 @@ void GlyphAtlas::Draw(PixelCanvas& canvas, int x, int y, int index, uint32_t rgb
     const uint32_t* glyph = coverage.data() + static_cast<size_t>(index) * cellW * cellH;
 
 #if DS_HAVE_SSE2
-    // Per-channel (coverage * color + 127) / 255, four pixels at a time. For u = v + 127
-    // (at most 255 * 255 + 127), u / 255 == (u + 1 + (u >> 8)) >> 8 exactly.
+    // For 0 <= p <= 255 * 255, (p + 127) / 255 equals ((p + 128) * 257) >> 16.
     const __m128i zero = _mm_setzero_si128();
     const __m128i colorV = _mm_set_epi16(0, static_cast<short>(cr), static_cast<short>(cg), static_cast<short>(cb),
                                          0, static_cast<short>(cr), static_cast<short>(cg), static_cast<short>(cb));
-    const __m128i bias = _mm_set1_epi16(127);
-    const __m128i one = _mm_set1_epi16(1);
     const __m128i rgbMask = _mm_set1_epi32(0x00FFFFFF);
     auto scale = [&](__m128i cov16) {
-        __m128i u = _mm_add_epi16(_mm_mullo_epi16(cov16, colorV), bias);
-        return _mm_srli_epi16(_mm_add_epi16(_mm_add_epi16(u, one), _mm_srli_epi16(u, 8)), 8);
+        const __m128i u = _mm_add_epi16(_mm_mullo_epi16(cov16, colorV), _mm_set1_epi16(128));
+        return _mm_mulhi_epu16(u, _mm_set1_epi16(257));
     };
 #endif
 
@@ -95,14 +92,11 @@ void GlyphAtlas::DrawBlendClipped(PixelCanvas& canvas, int x, int y, int index, 
     const __m128i colorV = _mm_set_epi16(0, static_cast<short>(cr), static_cast<short>(cg), static_cast<short>(cb),
                                          0, static_cast<short>(cr), static_cast<short>(cg), static_cast<short>(cb));
     const __m128i max255 = _mm_set1_epi16(255);
-    const __m128i bias = _mm_set1_epi16(127);
-    const __m128i one = _mm_set1_epi16(1);
     const __m128i alphaMask = _mm_set1_epi32(static_cast<int>(0xFF000000u));
     auto blendHalf = [&](__m128i cov16, __m128i dst16) {
         __m128i inv = _mm_sub_epi16(max255, cov16);
         __m128i num = _mm_add_epi16(_mm_mullo_epi16(cov16, colorV), _mm_mullo_epi16(inv, dst16));
-        __m128i u = _mm_add_epi16(num, bias);
-        return _mm_srli_epi16(_mm_add_epi16(_mm_add_epi16(u, one), _mm_srli_epi16(u, 8)), 8);
+        return _mm_mulhi_epu16(_mm_add_epi16(num, _mm_set1_epi16(128)), _mm_set1_epi16(257));
     };
 #endif
 

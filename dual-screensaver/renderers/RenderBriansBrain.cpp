@@ -24,6 +24,9 @@ void RenderBriansBrain(const Frame& frame, ScreenData* data) {
 
     int cols = width  / BB_CELL;
     int rows = height / BB_CELL;
+    // The scaled grid overwrites everything except the incomplete cells at the edges.
+    if (cols * BB_CELL < width) ClearFrame(frame, { cols * BB_CELL, 0, width, height });
+    if (rows * BB_CELL < height) ClearFrame(frame, { 0, rows * BB_CELL, cols * BB_CELL, height });
     if (cols <= 0 || rows <= 0) return;
 
     const int stride = cols + 2;
@@ -131,4 +134,4 @@ void RenderBriansBrain(const Frame& frame, ScreenData* data) {
     PresentScaledPixels(frame, 0, 0, cols * BB_CELL, rows * BB_CELL, data->pixels.data(), cols, rows);
 }
 
-REGISTER_SCREENSAVER(18, L"Brian's Brain", "brain", { "brain", "brian" }, WRAP_FRAME(RenderBriansBrain), {});
+REGISTER_SCREENSAVER(18, L"Brian's Brain", "brain", { "brain", "brian" }, WRAP_FRAME(RenderBriansBrain), {}, true);

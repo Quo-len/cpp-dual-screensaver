@@ -12,8 +12,8 @@
 static inline __m128i ScaleBytes(__m128i v, __m128i mul) {
     const __m128i zero = _mm_setzero_si128();
     auto half = [&](__m128i v16) {
-        const __m128i u = _mm_add_epi16(_mm_mullo_epi16(v16, mul), _mm_set1_epi16(127));
-        return _mm_srli_epi16(_mm_add_epi16(_mm_add_epi16(u, _mm_set1_epi16(1)), _mm_srli_epi16(u, 8)), 8);
+        const __m128i u = _mm_add_epi16(_mm_mullo_epi16(v16, mul), _mm_set1_epi16(128));
+        return _mm_mulhi_epu16(u, _mm_set1_epi16(257));
     };
     return _mm_packus_epi16(half(_mm_unpacklo_epi8(v, zero)), half(_mm_unpackhi_epi8(v, zero)));
 }

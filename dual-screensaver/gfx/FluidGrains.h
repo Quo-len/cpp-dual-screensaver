@@ -39,6 +39,7 @@ private:
     // and there are enough that nobody sees them come again with later grains.
     static constexpr size_t SHADES = 1024;
     static size_t FirstPart(uint32_t grain) { return grain * 13 % SHADES; }
+    template <int Split>
     void AddGrain(const Frame& out, int top, const Grain& g, float cover, uint32_t dim);
 
     std::array<Turn, 256> turns; // direction in which the parts of a grain lie

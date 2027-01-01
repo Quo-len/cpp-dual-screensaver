@@ -593,38 +593,17 @@ void DrawPatch(const Frame& frame, const MeltPatch& p, const IRect& clip) {
                     const uint32_t* row2 = p.px.data() + static_cast<size_t>(smearY) * srcW;
                     const uint32_t* row3 = p.px.data() + static_cast<size_t>(stretchY) * srcW;
 
-                    if (finalAlpha == 255) {
-                        for (int x = cx0; x < cx1; ++x) {
-                            const int sx = std::clamp((x - p.src.left) + ripple, 0, srcW - 1);
-                            const uint32_t c1 = row1[sx];
-                            const uint32_t c2 = row2[sx];
-                            const uint32_t c3 = row3[sx];
-
-                            const uint32_t r = (2u * ((c1 >> 16) & 0xFFu) + ((c2 >> 16) & 0xFFu) + ((c3 >> 16) & 0xFFu)) >> 2;
-                            const uint32_t g = (2u * ((c1 >> 8) & 0xFFu) + ((c2 >> 8) & 0xFFu) + ((c3 >> 8) & 0xFFu)) >> 2;
-                            const uint32_t b = (2u * (c1 & 0xFFu) + (c2 & 0xFFu) + (c3 & 0xFFu)) >> 2;
-
-                            const uint8_t sr = static_cast<uint8_t>((r * static_cast<uint32_t>(shade)) >> 8);
-                            const uint8_t sg = static_cast<uint8_t>((g * static_cast<uint32_t>(shade)) >> 8);
-                            const uint8_t sb = static_cast<uint8_t>((b * static_cast<uint32_t>(shade)) >> 8);
-                            dstRow[x] = 0xFF000000u | (static_cast<uint32_t>(sr) << 16) | (static_cast<uint32_t>(sg) << 8) | sb;
-                        }
-                    } else {
-                        for (int x = cx0; x < cx1; ++x) {
-                            const int sx = std::clamp((x - p.src.left) + ripple, 0, srcW - 1);
-                            const uint32_t c1 = row1[sx];
-                            const uint32_t c2 = row2[sx];
-                            const uint32_t c3 = row3[sx];
-
-                            const uint32_t r = (2u * ((c1 >> 16) & 0xFFu) + ((c2 >> 16) & 0xFFu) + ((c3 >> 16) & 0xFFu)) >> 2;
-                            const uint32_t g = (2u * ((c1 >> 8) & 0xFFu) + ((c2 >> 8) & 0xFFu) + ((c3 >> 8) & 0xFFu)) >> 2;
-                            const uint32_t b = (2u * (c1 & 0xFFu) + (c2 & 0xFFu) + (c3 & 0xFFu)) >> 2;
-
-                            const uint8_t sr = static_cast<uint8_t>((r * static_cast<uint32_t>(shade)) >> 8);
-                            const uint8_t sg = static_cast<uint8_t>((g * static_cast<uint32_t>(shade)) >> 8);
-                            const uint8_t sb = static_cast<uint8_t>((b * static_cast<uint32_t>(shade)) >> 8);
-                            BlendPremul(dstRow[x], PremulARGB(static_cast<uint8_t>(finalAlpha), sr, sg, sb));
-                        }
+                    for (int x = cx0; x < cx1; ++x) {
+                        const int sx = std::clamp((x - p.src.left) + ripple, 0, srcW - 1);
+                        const uint32_t c1 = row1[sx], c2 = row2[sx], c3 = row3[sx];
+                        auto shaded = [&](uint32_t mask) {
+                            const uint32_t mean = ((2u * (c1 & mask) + (c2 & mask) + (c3 & mask)) >> 2) & mask;
+                            return ((mean * static_cast<uint32_t>(shade)) >> 8) & mask;
+                        };
+                        const uint32_t rgb = shaded(0xFF00FFu) | shaded(0x00FF00u);
+                        if (finalAlpha == 255) dstRow[x] = 0xFF000000u | rgb;
+                        else BlendPremul(dstRow[x], PremulARGB(static_cast<uint8_t>(finalAlpha),
+                            static_cast<uint8_t>(rgb >> 16), static_cast<uint8_t>(rgb >> 8), static_cast<uint8_t>(rgb)));
                     }
                 } else if (g_MeltStyle == MELT_STYLE_VOID) {
                     int gapAlpha = (localY < 4) ? (70 + localY * 45) : 235;
@@ -667,16 +646,7 @@ void DrawPatch(const Frame& frame, const MeltPatch& p, const IRect& clip) {
                         dstRow[x] = 0xFF000000u | (srcRow[localX] & 0x00FFFFFFu);
                     }
                 } else {
-                    for (int x = cx0; x < cx1; ++x) {
-                        const int localX = x - p.src.left;
-                        const uint32_t rgb = srcRow[localX];
-                        const uint32_t premul = PremulARGB(
-                            static_cast<uint8_t>(pixAlpha),
-                            static_cast<uint8_t>((rgb >> 16) & 0xFFu),
-                            static_cast<uint8_t>((rgb >> 8) & 0xFFu),
-                            static_cast<uint8_t>(rgb & 0xFFu));
-                        BlendPremul(dstRow[x], premul);
-                    }
+                    BlendRow(dstRow + cx0, srcRow + (cx0 - p.src.left), cx1 - cx0, static_cast<uint8_t>(pixAlpha));
                 }
             }
         }

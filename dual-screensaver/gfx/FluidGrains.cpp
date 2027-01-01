@@ -91,9 +91,10 @@ void GrainPainter::Start(const FluidSolver& newSolver, const FluidLight& newLigh
     for (size_t i = count; i-- > 0;) grains[--tileStart[tileOf[i]]] = { solver->Grain(i), static_cast<uint32_t>(i) };
 }
 
+template <int Split>
 void GrainPainter::AddGrain(const Frame& out, int top, const Grain& g, float cover, uint32_t dim) {
     const Turn& turn = turns[g.id % turns.size()];
-    const float pitch = g.pitch / static_cast<float>(split); // of its parts, in the solver's world
+    const float pitch = g.pitch / static_cast<float>(Split); // of its parts, in the solver's world
     const float size = pitch * scaleX * solver->GrainSize(g.id);
     // How much the current stretches its marks.
     const float speed2 = g.vx * g.vx + g.vy * g.vy;
@@ -101,14 +102,14 @@ void GrainPainter::AddGrain(const Frame& out, int top, const Grain& g, float cov
     // Close to the edges of the picture 4x4 pixels may not fit.
     const float middleX = g.x * scaleX;
     const float middleY = g.y * scaleY;
-    const float room = 2.0f * pitch * static_cast<float>(split) * scaleX + 4.0f;
+    const float room = 2.0f * pitch * static_cast<float>(Split) * scaleX + 4.0f;
     const bool fits = speed2 * pull < MarkPainter::LEAST_STRETCH && middleX > room && middleY > room &&
                       middleX < static_cast<float>(width) - room && middleY < static_cast<float>(height) - room;
 
     const Slope slope(*solver, g.x, g.y);
     const float* partSizes = &sizes[FirstPart(g.id)];
     const uint8_t* partGlints = &glints[FirstPart(g.id)];
-    for (int first = 0; first < split * split; first += Lanes::COUNT) {
+    for (int first = 0; first < Split * Split; first += Lanes::COUNT) {
         const Lanes placesX = Lanes::Load(&placeX[first]);
         const Lanes placesY = Lanes::Load(&placeY[first]);
         const Lanes offX = (placesX * turn.x - placesY * turn.y) * pitch;
@@ -117,8 +118,9 @@ void GrainPainter::AddGrain(const Frame& out, int top, const Grain& g, float cov
         const Lanes cellsY = offY * (1.0f / FLUID_CELL);
         // The slope can lead out of the circle of directions.
         auto facing = [&](float FluidSurface::* value) { return Min(Max(slope.At(value, cellsX, cellsY), -1.0f), 1.0f); };
-        const Lights lights(*light, facing(&FluidSurface::x), facing(&FluidSurface::y));
         const Lanes wet = Min(Max((slope.At(&FluidSurface::mass, cellsX, cellsY) - WET_FROM) * (1.0f / (WET_TO - WET_FROM)), 0.0f), 1.0f);
+        if (!wet.AnyAbove(0.0f)) continue;
+        const Lights lights(*light, facing(&FluidSurface::x), facing(&FluidSurface::y));
 
         constexpr int STEPS = MarkPainter::STEPS;
         constexpr int STEP_BITS = MarkPainter::STEP_BITS;
@@ -140,7 +142,7 @@ void GrainPainter::AddGrain(const Frame& out, int top, const Grain& g, float cov
         // In a reflection the film already has the color of the grain.
         ((covers > 0) & (IntLanes(FluidLight::StrengthByte(SHINE_TO)) > (lights.colors >> 24))).Store(seen);
 
-        for (int k = 0; k < (std::min)(Lanes::COUNT, split * split - first); ++k) {
+        for (int k = 0; k < (std::min)(Lanes::COUNT, Split * Split - first); ++k) {
             SmallMark& mark = marks[k];
             if (const uint32_t glint = partGlints[first + k]; glint > 0) {
                 mark.ink = static_cast<int>(MixPixel(static_cast<uint32_t>(mark.ink), GLINT, glint));
@@ -170,10 +172,18 @@ void GrainPainter::Draw(const Frame& out, int top, int strip, float cover, float
     const uint32_t dim = static_cast<uint32_t>(opacity * 256.0f + 0.5f);
     large.clear();
     listed.fill(0);
-    for (auto& marks : lists) {
+    for (int list = 0; list < split * split * MarkPainter::KINDS; ++list) {
+        auto& marks = lists[list];
         if (marks.size() <= to - from) marks.resize(to - from + 1);
     }
-    for (uint32_t n = from; n < to; ++n) AddGrain(out, top, grains[n], cover, dim);
+    // The common 2x2 split fits exactly one group of four lanes.
+    if (split == 2) {
+        for (uint32_t n = from; n < to; ++n) AddGrain<2>(out, top, grains[n], cover, dim);
+    } else if (split == 1) {
+        for (uint32_t n = from; n < to; ++n) AddGrain<1>(out, top, grains[n], cover, dim);
+    } else {
+        for (uint32_t n = from; n < to; ++n) AddGrain<3>(out, top, grains[n], cover, dim);
+    }
     for (int list = 0; list < split * split * MarkPainter::KINDS; ++list) {
         painter.Draw(out, list % MarkPainter::KINDS, lists[list].data(), listed[list]);
     }

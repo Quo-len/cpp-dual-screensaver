@@ -771,12 +771,8 @@ void DrawTilePixels(const Frame& f, const PuzzleBoard& b, const IRect& clip,
         if (!shBox.Empty()) {
             const uint32_t shCol = PremulARGB(static_cast<uint8_t>((75 * tileAlpha) / 255), 4, 6, 10);
             for (int y = shBox.top; y < shBox.bottom; ++y) {
-                if (y < tileBox.bottom - 1 && shBox.right <= tileBox.right) continue;
-                uint32_t* row = f.Row(y);
-                for (int x = shBox.left; x < shBox.right; ++x) {
-                    if (x >= tileBox.left && x < tileBox.right && y >= tileBox.top && y < tileBox.bottom) continue;
-                    BlendPremul(row[x], shCol);
-                }
+                const int left = y < tileBox.bottom ? (std::max)(shBox.left, tileBox.right) : shBox.left;
+                if (left < shBox.right) BlendRow(f.Row(y) + left, shBox.right - left, shCol);
             }
         }
     }
@@ -813,6 +809,12 @@ void DrawTilePixels(const Frame& f, const PuzzleBoard& b, const IRect& clip,
             for (int x = hit.left; x < hit.right; ++x) {
                 const int lx = x - dstLeft;
                 const int sx = srcX0 + lx;
+                if (!isTopBev && !isBotBev && lx > 1 && lx < tw - 2) {
+                    const int end = (std::min)(hit.right, dstLeft + tw - 2);
+                    BlendRow(dstRow + x, srcRowPtr + sx, end - x, static_cast<uint8_t>(tileAlpha));
+                    x = end - 1;
+                    continue;
+                }
                 uint32_t rgb = srcRowPtr[sx];
 
                 if (bevelAlpha > 0) {
@@ -845,6 +847,15 @@ void DrawEmptySlotBg(const Frame& f, const IRect& area, int gapAlpha) {
         return;
     }
     const uint32_t stripes[3] = { PremulARGB(a, 16, 7, 10), PremulARGB(a, 6, 17, 10), PremulARGB(a, 6, 7, 22) };
+    // A full-screen board is alone on the cleared overlay. Repeat the first stripe row.
+    if (g_FifteenMode == FIFTEEN_MODE_FULLSCREEN && area.right - area.left > 3) {
+        uint32_t* first = f.Row(area.top);
+        for (int x = area.left; x < area.right; ++x) first[x] = stripes[x % 3];
+        for (int y = area.top + 1; y < area.bottom; ++y) {
+            std::copy(first + area.left, first + area.right, f.Row(y) + area.left);
+        }
+        return;
+    }
     for (int y = area.top; y < area.bottom; ++y) {
         uint32_t* row = f.Row(y);
         for (int x = area.left; x < area.right; ++x) BlendPremul(row[x], stripes[x % 3]);

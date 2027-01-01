@@ -919,24 +919,21 @@ void DrawSnowflake(const Frame& frame, const Snowflake& f) {
                     const uint32_t w01 = (ifx * fy) >> 8;
                     const uint32_t w11 = (fx * fy) >> 8;
 
-                    uint32_t a = (((p00 >> 24) & 0xFFu) * w00 + ((p10 >> 24) & 0xFFu) * w10 +
-                                  ((p01 >> 24) & 0xFFu) * w01 + ((p11 >> 24) & 0xFFu) * w11) >> 8;
-                    if (a > 0) {
-                        uint32_t r = (((p00 >> 16) & 0xFFu) * w00 + ((p10 >> 16) & 0xFFu) * w10 +
-                                      ((p01 >> 16) & 0xFFu) * w01 + ((p11 >> 16) & 0xFFu) * w11) >> 8;
-                        uint32_t g = (((p00 >> 8) & 0xFFu) * w00 + ((p10 >> 8) & 0xFFu) * w10 +
-                                      ((p01 >> 8) & 0xFFu) * w01 + ((p11 >> 8) & 0xFFu) * w11) >> 8;
-                        uint32_t b = ((p00 & 0xFFu) * w00 + (p10 & 0xFFu) * w10 +
-                                      (p01 & 0xFFu) * w01 + (p11 & 0xFFu) * w11) >> 8;
-                        if (alphaScale < 255) {
-                            a = (a * static_cast<uint32_t>(alphaScale)) / 255u;
-                            r = (r * static_cast<uint32_t>(alphaScale)) / 255u;
-                            g = (g * static_cast<uint32_t>(alphaScale)) / 255u;
-                            b = (b * static_cast<uint32_t>(alphaScale)) / 255u;
-                        }
-                        if (a > 0) {
-                            BlendPremul(dstRow[x], (a << 24) | (r << 16) | (g << 8) | b);
-                        }
+                    // The four weights sum to at most 256, so each pair fits two 16-bit lanes.
+                    constexpr uint32_t mask = 0x00FF00FFu;
+                    auto pair = [&](int shift) {
+                        const uint32_t sum = ((p00 >> shift) & mask) * w00 + ((p10 >> shift) & mask) * w10
+                                           + ((p01 >> shift) & mask) * w01 + ((p11 >> shift) & mask) * w11;
+                        return (sum >> 8) & mask;
+                    };
+                    const uint32_t ag = pair(8);
+                    if (ag >= 0x10000u) {
+                        const uint32_t rb = pair(0);
+                        auto dim = [&](uint32_t c) {
+                            const uint32_t product = c * static_cast<uint32_t>(alphaScale);
+                            return ((product + 0x00010001u + ((product >> 8) & mask)) >> 8) & mask;
+                        };
+                        BlendPremul(dstRow[x], alphaScale == 255 ? (ag << 8) | rb : (dim(ag) << 8) | dim(rb));
                     }
                 }
             }

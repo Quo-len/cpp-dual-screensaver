@@ -75,6 +75,13 @@ static void ScaleBlock(uint32_t* dstBase, size_t stride, int dstW, int dstH, con
                 _mm_storeu_si128(reinterpret_cast<__m128i*>(dstRow + x), _mm_unpacklo_epi32(four, four));
                 _mm_storeu_si128(reinterpret_cast<__m128i*>(dstRow + x + 4), _mm_unpackhi_epi32(four, four));
             }
+        } else if (dstW == srcW * 3 && x % 3 == 0) {
+            for (; x + 12 <= r.right; x += 12) {
+                const __m128i four = _mm_loadu_si128(reinterpret_cast<const __m128i*>(srcRow + x / 3));
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(dstRow + x), _mm_shuffle_epi32(four, _MM_SHUFFLE(1, 0, 0, 0)));
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(dstRow + x + 4), _mm_shuffle_epi32(four, _MM_SHUFFLE(2, 2, 1, 1)));
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(dstRow + x + 8), _mm_shuffle_epi32(four, _MM_SHUFFLE(3, 3, 3, 2)));
+            }
         }
 #endif
         for (; x + 4 <= r.right; x += 4) {

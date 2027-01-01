@@ -240,8 +240,21 @@ float DiskStrength(const BlackHoleState& s) { return SmoothStep01(s.view.radius 
 
 void DrawDrift(const Frame& f, BlackHoleState& s, ScreenData& data, bool overDesktop) {
     const bool visible = s.phase == Phase::Drift && s.view.radius >= 1.0f;
-    DrawUntouched(f, s, ChangedArea(s, data, visible ? s.view.LensBox() : IRect{}), overDesktop);
-    if (!visible) return;
+    const IRect area = ChangedArea(s, data, visible ? s.view.LensBox() : IRect{});
+    if (!visible) {
+        DrawUntouched(f, s, area, overDesktop);
+        return;
+    }
+    // DrawBent overwrites the inscribed square, including the alpha at the lens edge.
+    const float half = s.view.LensReach() * 0.70f;
+    const int left = std::clamp(static_cast<int>(s.view.cx - half) + 1, area.left, area.right);
+    const int right = std::clamp(static_cast<int>(s.view.cx + half), left, area.right);
+    const int top = std::clamp(static_cast<int>(s.view.cy - half) + 1, area.top, area.bottom);
+    const int bottom = std::clamp(static_cast<int>(s.view.cy + half), top, area.bottom);
+    DrawUntouched(f, s, { area.left, area.top, area.right, top }, overDesktop);
+    DrawUntouched(f, s, { area.left, top, left, bottom }, overDesktop);
+    DrawUntouched(f, s, { right, top, area.right, bottom }, overDesktop);
+    DrawUntouched(f, s, { area.left, bottom, area.right, area.bottom }, overDesktop);
     s.lens.DrawBent(f, s.view, s.desktop, overDesktop);
     s.lens.DrawHole(f, s.view, DiskStrength(s), s.time, false);
 }

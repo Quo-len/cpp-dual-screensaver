@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <random>
 #include "Clock.h"
+#include "Lanes.h"
 #include "Random.h"
 
 namespace {
@@ -39,18 +40,19 @@ struct CliffordState {
 };
 
 // sin(x) to within about 4e-6 for the few-radian arguments the attractor produces.
-static inline float FastSin(float x) {
+static inline Lanes FastSin(Lanes x) {
     constexpr float TWO_PI = 2.0f * CLIFFORD_PI;
     constexpr float HALF_PI = 0.5f * CLIFFORD_PI;
-    const float turns = x * (1.0f / TWO_PI);
-    x -= TWO_PI * static_cast<float>(static_cast<int>(turns + (turns >= 0.0f ? 0.5f : -0.5f)));
-    if (x > HALF_PI) x = CLIFFORD_PI - x;
-    else if (x < -HALF_PI) x = -CLIFFORD_PI - x;
-    const float x2 = x * x;
+    const Lanes turns = x * (1.0f / TWO_PI);
+    const Lanes offset = Choose(Less(turns, Lanes(0.0f)), Lanes(-0.5f), Lanes(0.5f));
+    x = x - TWO_PI * Lanes(IntLanes(turns + offset));
+    x = Min(x, CLIFFORD_PI - x);
+    x = Max(x, -CLIFFORD_PI - x);
+    const Lanes x2 = x * x;
     return x * (1.0f + x2 * (-1.0f / 6.0f + x2 * (1.0f / 120.0f + x2 * (-1.0f / 5040.0f + x2 * (1.0f / 362880.0f)))));
 }
 
-static inline float FastCos(float x) {
+static inline Lanes FastCos(Lanes x) {
     return FastSin(x + 0.5f * CLIFFORD_PI);
 }
 
@@ -285,13 +287,15 @@ void RenderClifford(const Frame& frame, ScreenData* data) {
     float fMinY = 1e9f, fMaxY = -1e9f;
 
     for (int i = 0; i < steps; ++i) {
+        for (int k = 0; k < ORBITS; k += Lanes::COUNT) {
+            const Lanes x = Lanes::Load(ox + k);
+            const Lanes y = Lanes::Load(oy + k);
+            (FastSin(a * y) + c * FastCos(a * x)).Store(ox + k);
+            (FastSin(b * x) + d * FastCos(b * y)).Store(oy + k);
+        }
         for (int k = 0; k < ORBITS; ++k) {
-            const float x = ox[k];
-            const float y = oy[k];
-            const float xn = FastSin(a * y) + c * FastCos(a * x);
-            const float yn = FastSin(b * x) + d * FastCos(b * y);
-            ox[k] = xn;
-            oy[k] = yn;
+            const float xn = ox[k];
+            const float yn = oy[k];
 
             if ((i & 3) == 0) {
                 if (xn < fMinX) fMinX = xn;
