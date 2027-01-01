@@ -50,6 +50,7 @@ static int CheckFluid(FluidSolver& solver, int width, int height, const std::vec
 
 static void TestLayout(int width, int height, const std::vector<FluidBox>& boxes) {
     FluidSolver solver(CreateFluidSpace(width, height, boxes), 1.0f);
+    solver.Settle(FluidSolver::SETTLE_STEPS);
     Check(CheckFluid(solver, width, height, boxes) > 500, "there is fluid at the start");
     for (int i = 0; i < 450; ++i) {
         if (i % 45 == 0) solver.Splash(solver.DropX(i % solver.DropCount()), solver.DropY(i % solver.DropCount()));
@@ -61,6 +62,7 @@ static void TestLayout(int width, int height, const std::vector<FluidBox>& boxes
 
 static void TestAmount() {
     FluidSolver solver(CreateFluidSpace(1920, 1080, {}), 1.0f);
+    solver.Settle(FluidSolver::SETTLE_STEPS);
     const int usual = solver.DropCount();
     for (float amount : { 0.25f, 1.5f, 1.0f }) {
         solver.SetAmount(amount);
@@ -72,6 +74,7 @@ static void TestAmount() {
 
 static void TestNewBox() {
     FluidSolver solver(CreateFluidSpace(1920, 1080, {}), 1.0f);
+    solver.Settle(FluidSolver::SETTLE_STEPS);
     const std::vector<FluidBox> boxes = { { 500.0f, 250.0f, 1400.0f, 800.0f } };
     solver.SetSpace(CreateFluidSpace(1920, 1080, boxes));
     for (int i = 0; i < 200; ++i) solver.Advance(0.55f, 1.0f);

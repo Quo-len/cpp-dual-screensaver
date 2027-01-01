@@ -1,5 +1,7 @@
 #include "FluidSpace.h"
+#include "Lanes.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 
@@ -83,24 +85,30 @@ std::vector<uint32_t> FindExits(const std::vector<uint8_t>& isOpen, size_t colum
 std::vector<float> FindFar(const std::vector<uint8_t>& isOpen, int columns, size_t target) {
     std::vector<float> far(isOpen.size(), FLUID_FAR);
     far[target] = 0.0f;
-    // Buckets as wide as the shortest step, so each cell is done when its turn comes.
-    std::vector<std::vector<size_t>> waiting(1, { target });
-    for (size_t turn = 0; turn < waiting.size(); ++turn) {
-        for (size_t k = 0; k < waiting[turn].size(); ++k) {
-            const size_t cell = waiting[turn][k];
-            if (static_cast<size_t>(far[cell] / FLUID_CELL) != turn) continue; // a shorter way was found
+    // Buckets as wide as the shortest step, so each cell is done when its turn comes. The longest
+    // step reaches two buckets ahead, so three take turns.
+    std::array<std::vector<size_t>, 3> waiting;
+    waiting[0].push_back(target);
+    size_t left = 1; // cells in all buckets
+    for (size_t turn = 0; left > 0; ++turn) {
+        std::vector<size_t>& now = waiting[turn % waiting.size()];
+        for (size_t k = 0; k < now.size(); ++k) {
+            const size_t cell = now[k];
+            const float here = far[cell];
+            if (static_cast<size_t>(here / FLUID_CELL) != turn) continue; // a shorter way was found
             for (const Neighbor& n : AROUND) {
                 const size_t next = cell + static_cast<ptrdiff_t>(n.dy) * columns + n.dx;
                 if (!isOpen[next]) continue;
-                const float way = far[cell] + n.length * FLUID_CELL;
+                const float way = here + n.length * FLUID_CELL;
                 // Rounding alone would go on forever.
                 if (way >= far[next] - 0.001f) continue;
                 far[next] = way;
-                const size_t bucket = static_cast<size_t>(way / FLUID_CELL);
-                if (waiting.size() <= bucket) waiting.resize(bucket + 1);
-                waiting[bucket].push_back(next);
+                waiting[static_cast<size_t>(way / FLUID_CELL) % waiting.size()].push_back(next);
+                ++left;
             }
         }
+        left -= now.size();
+        now.clear();
     }
     return far;
 }
@@ -110,21 +118,24 @@ void FindWays(FluidPocket& pocket, const std::vector<uint8_t>& isOpen, int colum
     pocket.far = FindFar(isOpen, columns, target);
     pocket.wayX.assign(isOpen.size(), 0.0f);
     pocket.wayY.assign(isOpen.size(), 0.0f);
-    for (size_t cell = 0; cell < isOpen.size(); ++cell) {
-        const float here = pocket.far[cell];
-        if (here >= FLUID_FAR) continue;
-        float x = 0.0f;
-        float y = 0.0f;
+    // Open cells are away from the edge, so the cells around each group are in the grid too.
+    const size_t around = static_cast<size_t>(columns) + 1;
+    const float* far = pocket.far.data();
+    for (size_t cell = around; cell + Lanes::COUNT + around <= isOpen.size(); cell += Lanes::COUNT) {
+        const Lanes here = Lanes::Load(far + cell);
+        const IntLanes reached = Less(here, FLUID_FAR);
+        Lanes x = 0.0f;
+        Lanes y = 0.0f;
         for (const Neighbor& n : AROUND) {
-            const float other = pocket.far[cell + static_cast<ptrdiff_t>(n.dy) * columns + n.dx];
-            if (other >= FLUID_FAR) continue;
-            x += (here - other) * static_cast<float>(n.dx) / n.length;
-            y += (here - other) * static_cast<float>(n.dy) / n.length;
+            const Lanes other = Lanes::Load(far + cell + static_cast<ptrdiff_t>(n.dy) * columns + n.dx);
+            const Lanes closer = Choose(Less(other, FLUID_FAR), here - other, 0.0f);
+            x = x + closer * static_cast<float>(n.dx) / n.length;
+            y = y + closer * static_cast<float>(n.dy) / n.length;
         }
-        const float length = std::sqrt(x * x + y * y);
-        if (length <= 0.0f) continue;
-        pocket.wayX[cell] = x / length;
-        pocket.wayY[cell] = y / length;
+        const Lanes length = Sqrt(x * x + y * y);
+        const Lanes safe = Choose(Less(0.0f, length), length, 1.0f);
+        Choose(reached, x / safe, 0.0f).Store(pocket.wayX.data() + cell);
+        Choose(reached, y / safe, 0.0f).Store(pocket.wayY.data() + cell);
     }
 }
 

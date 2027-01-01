@@ -35,6 +35,10 @@ public:
     // `amount` is the share of the usual number of drops, up to MOST_AMOUNT.
     static constexpr float MOST_AMOUNT = 1.5f;
     FluidSolver(FluidSpace space, float amount);
+    // The fluid starts as even discs. It looks natural after SETTLE_STEPS of these, which cost
+    // several frames of work, so they can be spread out before it is first shown.
+    static constexpr int SETTLE_STEPS = 20;
+    void Settle(int steps);
 
     // For a new screen size or other boxes: the fluid moves out of the new ones.
     void SetSpace(FluidSpace space);

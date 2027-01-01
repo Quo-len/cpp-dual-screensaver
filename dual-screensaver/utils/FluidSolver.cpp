@@ -144,7 +144,10 @@ void FluidSolver::Pour() {
     }
     SeedGrains(0, count);
     Carry(SPREAD_EVERY);
-    for (int i = 0; i < 20; ++i) Advance(1.1f, 1.0f);
+}
+
+void FluidSolver::Settle(int steps) {
+    for (int i = 0; i < steps; ++i) Advance(1.1f, 1.0f);
 }
 
 void FluidSolver::SeedGrains(int from, int to) {

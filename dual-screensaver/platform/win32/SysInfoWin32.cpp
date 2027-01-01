@@ -1,19 +1,17 @@
-// Windows backend of SysInfo.h: NtQuerySystemInformation for CPU and processes, PDH counters
+// Windows backend of SysInfo.h: NtQuerySystemInformation for CPU and processes, GpuCounters
 // and DXGI for the GPU.
+#include "GpuCounters.h"
 #include "SysInfo.h"
 #include <windows.h>
 #include <winternl.h>
-#include <pdh.h>
-#include <pdhmsg.h>
 #include <dxgi.h>
 #include <psapi.h>
 #include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <future>
+#include <mutex>
 #include <unordered_map>
-
-#pragma comment(lib, "pdh.lib")
 
 namespace {
 
@@ -32,51 +30,19 @@ uint64_t QpcNow100ns() {
     return static_cast<uint64_t>(c.QuadPart / static_cast<double>(f.QuadPart) * 1e7);
 }
 
-// Sum of every instance of a wildcard counter.
-bool SumCounter(PDH_HCOUNTER counter, double& sum) {
-    DWORD bytes = 0, count = 0;
-    if (PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &bytes, &count, NULL) != PDH_MORE_DATA) return false;
-    std::vector<unsigned char> buf(bytes);
-    auto* items = reinterpret_cast<PDH_FMT_COUNTERVALUE_ITEM_W*>(buf.data());
-    if (PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &bytes, &count, items) != ERROR_SUCCESS) return false;
-    sum = 0.0;
-    for (DWORD i = 0; i < count; ++i) {
-        if (items[i].FmtValue.CStatus == PDH_CSTATUS_VALID_DATA || items[i].FmtValue.CStatus == PDH_CSTATUS_NEW_DATA) {
-            sum += items[i].FmtValue.doubleValue;
-        }
-    }
-    return true;
-}
-
-struct PdhQuery {
-    PDH_HQUERY handle = NULL;
-    ~PdhQuery() {
-        if (handle) PdhCloseQuery(handle);
-    }
-};
-
-} // namespace
-
-struct SysSampler::Impl {
+struct SystemQuery {
     std::vector<SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION> prevCpu;
     std::unordered_map<ULONG_PTR, uint64_t> prevProcTime;
     uint64_t prevSampleQpc = 0;
     std::vector<unsigned char> procBuffer;
-    PdhQuery pdhQuery;
-    PDH_HCOUNTER gpuLoadCounter = NULL;
-    PDH_HCOUNTER gpuMemCounter = NULL;
-    bool pdhTried = false;
+    GpuCounters gpuCounters;
+    bool hasGpuCounters = false;
+    bool gpuTried = false;
     std::string gpuName = "GPU";
     double vramTotalGB = 0.0;
 
-    // The GPU and process queries can take from 20 ms to over a second, so Sample runs on another
-    // thread. Until it finishes, that thread owns every member above. Keep `pending` last: it is
-    // destroyed first, and its destructor waits for the thread.
-    std::string shownGpuName = gpuName;
-    std::future<SysReadings> pending;
-
     void InitGpu() {
-        pdhTried = true;
+        gpuTried = true;
         IDXGIFactory1* factory = nullptr;
         if (SUCCEEDED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory)))) {
             IDXGIAdapter1* adapter = nullptr;
@@ -92,17 +58,9 @@ struct SysSampler::Impl {
             }
             factory->Release();
         }
-        if (PdhOpenQueryW(NULL, 0, &pdhQuery.handle) != ERROR_SUCCESS) {
-            pdhQuery.handle = NULL;
-            return;
-        }
-        if (PdhAddEnglishCounterW(pdhQuery.handle, L"\\GPU Engine(*engtype_3D)\\Utilization Percentage", 0, &gpuLoadCounter) != ERROR_SUCCESS) {
-            gpuLoadCounter = NULL;
-        }
-        if (PdhAddEnglishCounterW(pdhQuery.handle, L"\\GPU Adapter Memory(*)\\Dedicated Usage", 0, &gpuMemCounter) != ERROR_SUCCESS) {
-            gpuMemCounter = NULL;
-        }
-        PdhCollectQueryData(pdhQuery.handle);
+        hasGpuCounters = gpuCounters.Open();
+        double load = 0.0, memory = 0.0;
+        if (hasGpuCounters) gpuCounters.Read(load, memory); // later loads count from here
     }
 
     SysReadings Sample(bool withGpu, bool withProcesses) {
@@ -143,16 +101,11 @@ struct SysSampler::Impl {
 
         // GPU
         if (withGpu) {
-            if (!pdhTried) InitGpu();
-            if (pdhQuery.handle && PdhCollectQueryData(pdhQuery.handle) == ERROR_SUCCESS) {
-                double load = 0.0, mem = 0.0;
-                if (gpuLoadCounter && SumCounter(gpuLoadCounter, load)) {
-                    r.gpuValid = true;
-                    r.gpuLoad = std::clamp(load / 100.0, 0.0, 1.0);
-                }
-                if (gpuMemCounter && SumCounter(gpuMemCounter, mem)) {
-                    r.vramUsedGB = mem / (1024.0 * 1024.0 * 1024.0);
-                }
+            if (!gpuTried) InitGpu();
+            double memory = 0.0;
+            if (hasGpuCounters) {
+                r.gpuValid = gpuCounters.Read(r.gpuLoad, memory);
+                r.vramUsedGB = memory / (1024.0 * 1024.0 * 1024.0);
             }
             r.vramTotalGB = vramTotalGB;
         }
@@ -205,19 +158,55 @@ struct SysSampler::Impl {
     }
 };
 
+// Monitors requesting the same counters can consume one machine-wide reading.
+// Keep the future last so its worker finishes before the query is destroyed.
+struct SharedQuery {
+    SystemQuery query;
+    std::mutex lock;
+    uint64_t generation = 0;
+    std::shared_future<SysReadings> pending;
+};
+
+std::shared_ptr<SharedQuery> AcquireQuery(int key) {
+    static std::mutex lock;
+    static std::weak_ptr<SharedQuery> queries[4];
+    std::lock_guard guard(lock);
+    auto current = queries[key].lock();
+    if (!current) queries[key] = current = std::make_shared<SharedQuery>();
+    return current;
+}
+
+} // namespace
+
+struct SysSampler::Impl {
+    int key = -1;
+    uint64_t consumed = 0;
+    std::shared_ptr<SharedQuery> shared;
+    std::string shownGpuName = "GPU";
+};
+
 SysSampler::SysSampler() : impl(std::make_unique<Impl>()) {}
 SysSampler::~SysSampler() = default;
 
 bool SysSampler::Sample(bool withGpu, bool withProcesses, SysReadings& out) {
-    std::future<SysReadings>& pending = impl->pending;
-    if (!pending.valid()) {
-        pending = std::async(std::launch::async, [impl = impl.get(), withGpu, withProcesses] {
-            return impl->Sample(withGpu, withProcesses);
-        });
+    const int key = (withGpu ? 1 : 0) + (withProcesses ? 2 : 0);
+    if (key != impl->key) {
+        impl->shared = AcquireQuery(key);
+        impl->key = key;
+        impl->consumed = 0;
     }
-    if (pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
-    out = pending.get();
-    impl->shownGpuName = impl->gpuName;
+    auto& shared = *impl->shared;
+    std::lock_guard guard(shared.lock);
+    if (impl->consumed == shared.generation) {
+        shared.pending = std::async(std::launch::async, [query = &shared.query, withGpu, withProcesses] {
+            return query->Sample(withGpu, withProcesses);
+        });
+        ++shared.generation;
+    }
+    if (shared.pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+    out = shared.pending.get();
+    impl->consumed = shared.generation;
+    impl->shownGpuName = shared.query.gpuName;
     return true;
 }
 

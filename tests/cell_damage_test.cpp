@@ -1,7 +1,8 @@
 // Partial redraws: CellDamage must give the same picture as drawing every cell again, and it and
-// TileDamage must report every pixel that changed.
+// TileDamage must report every pixel that changed. MergeDamage must keep all of them.
 #include "CellDamage.h"
 #include "DamageCheck.h"
+#include "DamageMerge.h"
 #include "PixelCanvas.h"
 #include "Random.h"
 #include "ScreenData.h"
@@ -108,12 +109,49 @@ static void TestTiles() {
     Check(!data.dirtyAll && data.dirtyRects.empty(), "tiles: no change, nothing to copy");
 }
 
+// Joined rectangles must cover the same pixels and never cost more to copy.
+static void TestMerge(int64_t copyCost) {
+    constexpr int width = 320, height = 200;
+    auto cost = [copyCost](const std::vector<IRect>& rects) {
+        int64_t sum = 0;
+        for (const IRect& r : rects) sum += static_cast<int64_t>(r.right - r.left) * (r.bottom - r.top) + copyCost;
+        return sum;
+    };
+    bool covered = true, cheaper = true;
+    for (int step = 0; step < 200; ++step) {
+        std::vector<IRect> rects;
+        for (int i = step % 40; i > 0; --i) {
+            const int x = Rand() % (width - 40);
+            const int y = Rand() % (height - 40);
+            const int w = 1 + Rand() % 40;
+            const int h = 1 + Rand() % 40;
+            rects.push_back({ x, y, x + w, y + h });
+        }
+        std::vector<IRect> merged = rects;
+        MergeDamage(merged, copyCost);
+        cheaper &= cost(merged) <= cost(rects) && merged.empty() == rects.empty();
+        std::vector<uint8_t> copied(static_cast<size_t>(width) * height, 0);
+        auto each = [&](const IRect& r, auto visit) {
+            for (int y = r.top; y < r.bottom; ++y) {
+                for (int x = r.left; x < r.right; ++x) visit(copied[static_cast<size_t>(y) * width + x]);
+            }
+        };
+        for (const IRect& r : merged) each(r, [](uint8_t& px) { px = 1; });
+        for (const IRect& r : rects) each(r, [&](uint8_t& px) { covered &= px == 1; });
+    }
+    Check(covered, "merged damage covers every changed pixel");
+    Check(cheaper, "merged damage costs no more to copy");
+}
+
 int main() {
     SeedRand(1);
     TestCells(200, 120, { 0, 0, 10, 12, 18, 9, 3, 2 });
     TestCells(203, 121, { 7, 5, 9, 11, 21, 10, 4, 5 });
     TestCells(90, 60, { -6, -4, 10, 12, 14, 8, 2, 6 });
     TestTiles();
+    TestMerge(0);
+    TestMerge(500);
+    TestMerge(20000);
     if (failures == 0) std::printf("All partial redraw tests passed\n");
     return failures == 0 ? 0 : 1;
 }

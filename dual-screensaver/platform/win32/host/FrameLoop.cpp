@@ -3,6 +3,7 @@
 #include "Settings.h"
 #include "ScreensaverRegistry.h"
 #include "PixelCanvas.h"
+#include "DamageMerge.h"
 #include "Clock.h"
 #include "Random.h"
 #include <array>
@@ -202,7 +203,11 @@ void OpaqueHudAlpha(const Frame& frame, int width)
 	}
 }
 
-// Main thread: draws the HUD and asks Windows to repaint the parts of the window that changed.
+// What starting a copy to a window costs, in pixels that could be copied in that time.
+constexpr int64_t COPY_COST = 20000;
+constexpr int64_t LAYERED_COPY_COST = 180000;
+
+// Main thread: draws the HUD and copies the parts of the back buffer that changed to the window.
 void FinishFrame(const FrameJob& job)
 {
 	HostScreen* data = job.data;
@@ -225,39 +230,42 @@ void FinishFrame(const FrameJob& job)
 	}
 	data->hudShown = job.showHud;
 
+	std::vector<IRect>& changed = data->dirtyRects;
+	const IRect window = { 0, 0, width, height };
+	if (data->dirtyAll) changed.assign(1, window);
+	for (IRect& r : changed) r = IntersectRects(r, window);
+	std::erase_if(changed, [](const IRect& r) { return r.Empty(); });
+	MergeDamage(changed, isLayered ? LAYERED_COPY_COST : COPY_COST);
+	if (changed.empty()) return;
+
+	const PhaseScope phase(FramePhase::Paint);
 	if (isLayered) {
-		// The system keeps the layered window's last image, so only the changed part is sent.
-		IRect changed = { 0, 0, width, height };
-		if (!data->dirtyAll) {
-			IRect u = {};
-			for (const IRect& d : data->dirtyRects) u = UnionRects(u, d);
-			changed = IntersectRects(u, changed);
-			if (changed.Empty()) return;
-		}
+		// The system keeps the layered window's last image, so only the changed parts are sent.
 		RECT wndRect;
 		GetWindowRect(job.hwnd, &wndRect);
 		POINT ptDst = { wndRect.left, wndRect.top };
 		SIZE size = { width, height };
 		POINT ptSrc = { 0, 0 };
 		BLENDFUNCTION blend = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
-		const RECT dirty = ToRECT(changed);
-		CountSent(dirty.right - dirty.left, dirty.bottom - dirty.top);
 		HDC hdcScreen = GetDC(NULL);
-		UPDATELAYEREDWINDOWINFO info = { sizeof(info), hdcScreen, &ptDst, &size, data->back.dc, &ptSrc, 0, &blend,
-			ULW_ALPHA, &dirty };
-		UpdateLayeredWindowIndirect(job.hwnd, &info);
+		for (const IRect& r : changed) {
+			const RECT dirty = ToRECT(r);
+			CountSent(dirty.right - dirty.left, dirty.bottom - dirty.top);
+			UPDATELAYEREDWINDOWINFO info = { sizeof(info), hdcScreen, &ptDst, &size, data->back.dc, &ptSrc, 0, &blend,
+				ULW_ALPHA, &dirty };
+			UpdateLayeredWindowIndirect(job.hwnd, &info);
+		}
 		ReleaseDC(NULL, hdcScreen);
 		return;
 	}
 
-	if (data->dirtyAll) {
-		InvalidateRect(job.hwnd, NULL, FALSE);
-	} else {
-		for (const IRect& d : data->dirtyRects) {
-			const RECT r = ToRECT(d);
-			InvalidateRect(job.hwnd, &r, FALSE);
-		}
+	// Copied right away: going through WM_PAINT adds a slow clip region to every copy.
+	HDC hdc = GetDC(job.hwnd);
+	for (const IRect& r : changed) {
+		CountSent(r.right - r.left, r.bottom - r.top);
+		BitBlt(hdc, r.left, r.top, r.right - r.left, r.bottom - r.top, data->back.dc, r.left, r.top, SRCCOPY);
 	}
+	ReleaseDC(job.hwnd, hdc);
 }
 
 void CALLBACK RenderFrameWork(PTP_CALLBACK_INSTANCE, PVOID context, PTP_WORK)
@@ -315,34 +323,14 @@ void RenderFrames(const std::vector<HWND>& windows)
 void PresentWindow(HWND hWnd, HostScreen* data)
 {
 	const PhaseScope phase(FramePhase::Paint);
-	HRGN updateRgn = CreateRectRgn(0, 0, 0, 0);
-	const int rgnKind = updateRgn ? GetUpdateRgn(hWnd, updateRgn, FALSE) : ERROR;
-
 	PAINTSTRUCT ps;
 	HDC hdc = BeginPaint(hWnd, &ps);
 	if (data && data->back.dc) {
-		auto blit = [&](const RECT& r) {
-			CountSent(r.right - r.left, r.bottom - r.top);
-			BitBlt(hdc, r.left, r.top, r.right - r.left, r.bottom - r.top, data->back.dc, r.left, r.top, SRCCOPY);
-		};
-		std::vector<unsigned char> rgnBytes;
-		if (rgnKind == COMPLEXREGION) {
-			const DWORD size = GetRegionData(updateRgn, 0, NULL);
-			rgnBytes.resize(size);
-			if (size == 0 || GetRegionData(updateRgn, size, reinterpret_cast<RGNDATA*>(rgnBytes.data())) != size) {
-				rgnBytes.clear();
-			}
-		}
-		if (!rgnBytes.empty()) {
-			const RGNDATA* rd = reinterpret_cast<const RGNDATA*>(rgnBytes.data());
-			const RECT* rects = reinterpret_cast<const RECT*>(rd->Buffer);
-			for (DWORD i = 0; i < rd->rdh.nCount; ++i) blit(rects[i]);
-		} else {
-			blit(ps.rcPaint);
-		}
+		const RECT& r = ps.rcPaint;
+		CountSent(r.right - r.left, r.bottom - r.top);
+		BitBlt(hdc, r.left, r.top, r.right - r.left, r.bottom - r.top, data->back.dc, r.left, r.top, SRCCOPY);
 	}
 	EndPaint(hWnd, &ps);
-	if (updateRgn) DeleteObject(updateRgn);
 }
 
 int RunFrameLoop(const std::function<bool()>& stopAfterFrame, FrameCosts* costs)

@@ -28,6 +28,7 @@ constexpr int BLOOD_ID = 51;
 constexpr float LEAST_OPEN = 0.08f; // with less room than this between windows it ignores them
 constexpr float STEP_PER_MS = 0.033f;
 constexpr int BANDS = 8;
+constexpr int SETTLE_PER_FRAME = 5; // about the work of a usual frame
 
 constexpr Vec3 kTints[BLOOD_COLOR_COUNT] = {
     { 0.97f, 0.037f, 0.114f }, { 0.52f, 0.012f, 0.045f }, { 0.07f, 0.075f, 0.1f }, { 0.22f, 0.85f, 0.08f },
@@ -35,6 +36,7 @@ constexpr Vec3 kTints[BLOOD_COLOR_COUNT] = {
 };
 
 struct BloodState {
+    int settleLeft = FluidSolver::SETTLE_STEPS; // the fluid is shown once it is 0
     std::unique_ptr<FluidSolver> solver;
     GrainPainter grains;
     FluidLight light;
@@ -194,6 +196,7 @@ void RenderBlood(const Frame& frame, ScreenData* data) {
     auto& s = data->GetCustomState<BloodState>(BLOOD_ID);
     const uint64_t now = NowMs();
 
+    bool created = false;
     const bool resized = s.frameWidth != frame.width || s.frameHeight != frame.height;
     const bool moved = g_BloodAvoidWindows && s.desktopVersion != data->desktopPlatformsVersion;
     if (resized || moved || s.avoidsWindows != g_BloodAvoidWindows) {
@@ -207,10 +210,24 @@ void RenderBlood(const Frame& frame, ScreenData* data) {
             s.solver->SetSpace(std::move(space));
         } else {
             s.solver = std::make_unique<FluidSolver>(std::move(space), static_cast<float>(g_BloodAmount) / 100.0f);
-            s.lastTick = now;
             s.splashIn = SplashDelay();
+            created = true;
         }
         s.solver->UpdateSurface();
+    }
+
+    if (s.settleLeft > 0) {
+        // Creating the fluid is enough work for its first frame.
+        if (!created) {
+            const int steps = (std::min)(s.settleLeft, SETTLE_PER_FRAME);
+            s.solver->Settle(steps);
+            s.settleLeft -= steps;
+            if (s.settleLeft == 0) s.solver->UpdateSurface();
+        }
+        s.lastTick = now;
+        if (data->fullRedraw) ClearFrame(frame, frame.Bounds());
+        else data->MarkClean();
+        return;
     }
 
     // After a stall it goes on slowly instead of jumping.

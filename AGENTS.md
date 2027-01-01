@@ -262,7 +262,7 @@ CTest tests:
 - `settings_store`: INI settings round trip.
 - `retro_canvas`: arcade drawing helpers (clipping, glyphs, neon border, sparkles, popups) and `CatchUpSteps`.
 - `overlay`: transparent saver helpers (keying out black in all three looks, premultiplied blending, `OverlayDamage`).
-- `cell_damage`: partial redraws (`CellDamage`, `TileDamage`) equal full ones and report every change.
+- `cell_damage`: partial redraws (`CellDamage`, `TileDamage`) equal full ones and report every change; `MergeDamage` keeps all of it.
 - `settings_model`: settings window model (value clamp and rounding, labels, Cancel snapshot, sidebar rows).
 - `platform_services` (Linux/macOS): assets, settings path, system readings.
 - `sdl_smoke` (Linux/macOS): every mode renders 8 frames in a hidden SDL window.

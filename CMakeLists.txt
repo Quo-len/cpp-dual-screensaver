@@ -169,6 +169,7 @@ if(WIN32)
         ${SRC}/platform/win32/AssetsWin32.cpp
         ${SRC}/platform/win32/BackBuffer.cpp
         ${SRC}/platform/win32/FontGdi.cpp
+        ${SRC}/platform/win32/GpuCounters.cpp
         ${SRC}/platform/win32/SettingsStoreWin32.cpp
         ${SRC}/platform/win32/SysInfoWin32.cpp
         ${SRC}/platform/win32/SystemMetrics.cpp
