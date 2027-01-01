@@ -157,6 +157,11 @@ bench-visual *args: build
 bench-live *args: build
     $p = Start-Process -FilePath "{{bin}}" -ArgumentList ("--benchmark live " + "{{args}}").Trim() -Wait -PassThru; Get-Content benchmark_report.txt; exit $p.ExitCode
 
+# Compare the CPU use of this build with an older commit or .exe, builds taking turns; saved in build/bench/results/ (e.g. 'just bench-compare HEAD~1 blood,stars', add 'headless' to open no windows, 'once' for a quicker run)
+[windows]
+bench-compare before *args: build
+    powershell -NoProfile -ExecutionPolicy Bypass -File "{{justfile_directory()}}\tools\bench-compare.ps1" -Before "{{before}}" -After "{{bin}}" -Options "{{args}}"; exit $LASTEXITCODE
+
 [unix]
 bench-visual *args: build
     {{app}} --benchmark visual {{args}}

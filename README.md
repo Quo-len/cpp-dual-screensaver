@@ -275,6 +275,8 @@ measured in processor cycles. Live runs also show it in clock ticks (`Ticks`), t
 
 Compare `just bench paced blood,blackhole,snow` with `just bench-live blood,blackhole,snow` for a fullscreen test at the same target rate.
 Use `just bench-live long` to include the slower phases of every saver.
+`just bench-compare <commit or .exe> [modes] [headless] [once]` runs an older build and this one in turns, continues after an
+interruption and saves the before/after table as text and CSV in `build/bench/results/`. Live, the older commit must have the same report columns.
 Live reports split the main thread into drawing, waiting for the other displays, handing over and copying the changes, watching
 the desktop, and the rest, and give the share of the displays copied per frame.
 Each mode runs on all displays at their current sizes. Draw times show the slowest display per frame. Process CPU includes the
@@ -338,6 +340,8 @@ just modes               # List all available animation modes
 just bench               # Run headless benchmark at 1080p
 just bench long          # Windows, 1,500 frames per mode
 just bench-live blood    # Windows, fullscreen on all monitors for 10 seconds
+just bench-compare HEAD~1 blood,stars           # Windows, this build against an older commit, fullscreen
+just bench-compare HEAD~1 blood,stars headless  # The same without windows
 just bench 4k            # Run headless benchmark in 4K (3840x2160)
 just bench <modes>       # Benchmark any modes you name, one or many (e.g., just bench blood or just bench perlin,curl,12)
 just bench 4k <modes>    # The same in 4K

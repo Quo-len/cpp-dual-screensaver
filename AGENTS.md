@@ -237,6 +237,7 @@ WebGL; `web/settings.js` builds the controls. Savers drawn over the desktop get 
 | Benchmark 1080p / 4K / on screen | `DualScreenSaver.exe --benchmark` / `--benchmark 4k` / `--benchmark visual` (same flags for `dualsaver`) |
 | Benchmark only some savers, any number, by name or ID (fast check of one change) | `just bench blood,melt` / `DualScreenSaver.exe --benchmark [4k] blood,melt,12` |
 | Real CPU use on screen (Windows, takes over every monitor): process, main thread by phase, peaks | `just bench-live blood,stars` |
+| The same or headless, an older commit against this build in turns, table and CSV in `build/bench/results/` | `just bench-compare HEAD~1 blood,stars [headless]` |
 | Benchmark the Transparent option (Windows): time with keying, share of the screen changed | `DualScreenSaver.exe --benchmark transparent [4k]` |
 | Windows: run one mode, fullscreen on every monitor | `DualScreenSaver.exe <alias>` |
 | Install Emscripten into `build/emsdk` (once) / build and smoke-test the browser version / serve it locally | `just web-setup` / `just web` / `just web-serve` |
