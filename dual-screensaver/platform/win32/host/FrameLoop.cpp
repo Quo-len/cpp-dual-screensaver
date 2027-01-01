@@ -7,6 +7,7 @@
 #include "Random.h"
 #include <array>
 #include <ctime>
+#include <utility>
 
 #ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
 #define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
@@ -59,6 +60,40 @@ LONGLONG QpcNow()
 	LARGE_INTEGER now;
 	QueryPerformanceCounter(&now);
 	return now.QuadPart;
+}
+
+FrameCosts* s_costs = nullptr;
+FramePhase s_phase = FramePhase::Other;
+ULONG64 s_phaseStart = 0;
+
+// Charges the main thread's cycles so far to the running phase and starts `next`.
+FramePhase SwitchPhase(FramePhase next)
+{
+	if (s_costs) {
+		ULONG64 now = 0;
+		QueryThreadCycleTime(GetCurrentThread(), &now);
+		s_costs->cycles[static_cast<size_t>(s_phase)] += now - s_phaseStart;
+		s_phaseStart = now;
+	}
+	return std::exchange(s_phase, next);
+}
+
+class PhaseScope {
+public:
+	explicit PhaseScope(FramePhase phase) : outer_(SwitchPhase(phase)) {}
+	~PhaseScope() { SwitchPhase(outer_); }
+	PhaseScope(const PhaseScope&) = delete;
+	PhaseScope& operator=(const PhaseScope&) = delete;
+
+private:
+	FramePhase outer_;
+};
+
+void CountSent(LONG width, LONG height)
+{
+	if (!s_costs) return;
+	s_costs->sentPixels += static_cast<double>(width) * height;
+	++s_costs->sentRects;
 }
 
 struct FrameJob {
@@ -206,6 +241,7 @@ void FinishFrame(const FrameJob& job)
 		POINT ptSrc = { 0, 0 };
 		BLENDFUNCTION blend = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
 		const RECT dirty = ToRECT(changed);
+		CountSent(dirty.right - dirty.left, dirty.bottom - dirty.top);
 		HDC hdcScreen = GetDC(NULL);
 		UPDATELAYEREDWINDOWINFO info = { sizeof(info), hdcScreen, &ptDst, &size, data->back.dc, &ptSrc, 0, &blend,
 			ULW_ALPHA, &dirty };
@@ -260,17 +296,25 @@ void RenderFrames(const std::vector<HWND>& windows)
 			RenderFrame(jobs[i]);
 		}
 	}
-	RenderFrame(jobs[0]);
-	for (PTP_WORK work : works) {
-		WaitForThreadpoolWorkCallbacks(work, FALSE);
-		CloseThreadpoolWork(work);
+	{
+		const PhaseScope phase(FramePhase::Draw);
+		RenderFrame(jobs[0]);
+	}
+	{
+		const PhaseScope phase(FramePhase::Wait);
+		for (PTP_WORK work : works) {
+			WaitForThreadpoolWorkCallbacks(work, FALSE);
+			CloseThreadpoolWork(work);
+		}
 	}
 
+	const PhaseScope phase(FramePhase::Send);
 	for (const FrameJob& job : jobs) FinishFrame(job);
 }
 
 void PresentWindow(HWND hWnd, HostScreen* data)
 {
+	const PhaseScope phase(FramePhase::Paint);
 	HRGN updateRgn = CreateRectRgn(0, 0, 0, 0);
 	const int rgnKind = updateRgn ? GetUpdateRgn(hWnd, updateRgn, FALSE) : ERROR;
 
@@ -278,6 +322,7 @@ void PresentWindow(HWND hWnd, HostScreen* data)
 	HDC hdc = BeginPaint(hWnd, &ps);
 	if (data && data->back.dc) {
 		auto blit = [&](const RECT& r) {
+			CountSent(r.right - r.left, r.bottom - r.top);
 			BitBlt(hdc, r.left, r.top, r.right - r.left, r.bottom - r.top, data->back.dc, r.left, r.top, SRCCOPY);
 		};
 		std::vector<unsigned char> rgnBytes;
@@ -300,8 +345,11 @@ void PresentWindow(HWND hWnd, HostScreen* data)
 	if (updateRgn) DeleteObject(updateRgn);
 }
 
-int RunFrameLoop(const std::function<bool()>& stopAfterFrame)
+int RunFrameLoop(const std::function<bool()>& stopAfterFrame, FrameCosts* costs)
 {
+	s_costs = costs;
+	if (costs) QueryThreadCycleTime(GetCurrentThread(), &s_phaseStart);
+
 	HANDLE hTimer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
 	if (!hTimer) {
 		hTimer = CreateWaitableTimerW(NULL, FALSE, NULL);
@@ -367,7 +415,10 @@ int RunFrameLoop(const std::function<bool()>& stopAfterFrame)
 		if (now >= nextTickQpc) {
 			// After a long stall, start counting again instead of rendering a burst of frames.
 			nextTickQpc = (now - nextTickQpc > frameTicks * 3) ? now + frameTicks : nextTickQpc + frameTicks;
-			RefreshDesktopPlatforms();
+			{
+				const PhaseScope phase(FramePhase::Desktop);
+				RefreshDesktopPlatforms();
+			}
 			RenderFrames(MonitorWindows());
 			if (stopAfterFrame && stopAfterFrame()) break;
 		}
@@ -385,6 +436,8 @@ int RunFrameLoop(const std::function<bool()>& stopAfterFrame)
 		}
 	}
 
+	SwitchPhase(FramePhase::Other);
+	s_costs = nullptr;
 	StopDesktopWatch();
 	if (hTimer) CloseHandle(hTimer);
 	return (int)msg.wParam;

@@ -2,6 +2,7 @@
 // The Win32 screensaver host: one topmost window per monitor (or a child of the Control Panel
 // preview), each rendering its saver at 30 fps into a back buffer.
 #include "framework.h"
+#include <array>
 #include <functional>
 #include <vector>
 
@@ -30,12 +31,21 @@ bool ForgetMonitorWindow(HWND hwnd);
 void RefreshDesktopPlatforms();
 void StopDesktopWatch();
 
+// Main-thread work of the frame loop, timed for the live benchmark.
+enum class FramePhase { Draw, Wait, Send, Paint, Desktop, Other, Count };
+struct FrameCosts {
+	std::array<ULONG64, static_cast<size_t>(FramePhase::Count)> cycles = {};
+	double sentPixels = 0.0; // copied to the windows
+	ULONG64 sentRects = 0;
+};
+
 // FrameLoop.cpp: rendering and presenting.
 void RenderFrames(const std::vector<HWND>& windows);
 // Copies the invalid parts of the window from its back buffer.
 void PresentWindow(HWND hwnd, HostScreen* data);
 // Pumps messages and renders every monitor window at 30 fps until WM_QUIT; returns its code.
-int RunFrameLoop(const std::function<bool()>& stopAfterFrame = {});
+// Adds up what each phase costs in `costs` when given.
+int RunFrameLoop(const std::function<bool()>& stopAfterFrame = {}, FrameCosts* costs = nullptr);
 
 // DebugHud.cpp: the F5 performance overlay.
 void DrawDebugHUD(HDC hdc, HostScreen* data, int width, int height, int mode);

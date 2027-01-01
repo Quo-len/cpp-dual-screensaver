@@ -44,11 +44,11 @@ struct BenchResult {
 
 static bool s_abortVisual = false;
 
-static double CpuMs(bool mainThread = false)
+// What GetProcessTimes reports, in whole clock ticks: the figure many monitoring tools show.
+static double TickCpuMs()
 {
 	FILETIME created{}, exited{}, kernel{}, user{};
-	if (mainThread) GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user);
-	else GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
+	GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
 	auto ticks = [](FILETIME t) {
 		return (static_cast<ULONGLONG>(t.dwHighDateTime) << 32) | t.dwLowDateTime;
 	};
@@ -84,7 +84,11 @@ public:
 		while (now.wall - recent[shortStart + 1].wall >= 200.0) ++shortStart;
 		const CpuSample& shortFrom = recent[shortStart];
 		const double shortSpan = now.wall - shortFrom.wall;
-		if (shortSpan >= 200.0) peakShort = (std::max)(peakShort, (now.process - shortFrom.process) * percent / shortSpan);
+		const double shortCpu = (now.process - shortFrom.process) * percent / shortSpan;
+		if (shortSpan >= 200.0 && shortCpu > peakShort) {
+			peakShort = shortCpu;
+			peakShortAt = now.wall - first.wall;
+		}
 		while (now.wall - recent[1].wall >= 1000.0) {
 			recent.pop_front();
 			--shortStart;
@@ -98,11 +102,12 @@ public:
 	}
 
 	double Elapsed() const { return recent.back().wall - first.wall; }
+	double PeakShortAt() const { return peakShortAt; }
 	double ProcessTime() const { return recent.back().process - first.process; }
+	double Percent(double cpuMs) const { return cpuMs * percent / (std::max)(0.001, Elapsed()); }
 	void Report(std::ostream& out) const {
-		const double scale = percent / (std::max)(0.001, Elapsed());
 		out << std::fixed << std::setprecision(2)
-		    << std::setw(9) << ProcessTime() * scale << std::setw(9) << (recent.back().main - first.main) * scale;
+		    << std::setw(9) << Percent(ProcessTime()) << std::setw(9) << Percent(recent.back().main - first.main);
 		if (Elapsed() >= 1000.0) out << std::setw(9) << peakProcess << std::setw(9) << peakMain;
 		else out << std::setw(9) << "-" << std::setw(9) << "-";
 		if (Elapsed() >= 200.0) out << std::setw(9) << peakShort;
@@ -111,12 +116,14 @@ public:
 
 private:
 	CpuSample Read() const {
+		const double process = SystemMetrics::ProcessCpuMs();
+		const double main = SystemMetrics::ThreadCpuMs();
 		LARGE_INTEGER now;
 		QueryPerformanceCounter(&now);
-		return { now.QuadPart * msPerTick, CpuMs(), CpuMs(true) };
+		return { now.QuadPart * msPerTick, process, main };
 	}
 	double msPerTick, percent;
-	double peakProcess = 0, peakMain = 0, peakShort = 0;
+	double peakProcess = 0, peakMain = 0, peakShort = 0, peakShortAt = 0;
 	size_t shortStart = 0;
 	CpuSample first{};
 	std::deque<CpuSample> recent;
@@ -139,7 +146,10 @@ int RunLiveBenchmark(const std::vector<int>& modes, int seconds)
 	}
 	report << "LIVE: " << seconds << " s per saver on all monitors, including desktop capture and presentation.\n"
 	       << CPU_NOTE << "Draw times use the slowest monitor each frame. FPS counts host frames.\n"
-	       << "Mode                  Avg ms   P95 ms     FPS" << CPU_HEADER << "   Displays\n";
+	       << "At s: when the 200 ms peak ended. Ticks: the process again, as GetProcessTimes counts it. Draw to Other split Main: first display, wait for the others,\n"
+	       << "hand over changes, copy to windows, watch the desktop, messages and input. Sent: share of the displays copied per frame.\n"
+	       << "Mode                  Avg ms   P95 ms     FPS" << CPU_HEADER
+	       << "     At s    Ticks     Draw     Wait     Send    Paint  Desktop    Other   Sent %    Rects   Displays\n";
 	int result = 0;
 	for (const auto& def : ScreensaverRegistry::GetAll()) {
 		if (!modes.empty() && std::find(modes.begin(), modes.end(), def.id) == modes.end()) continue;
@@ -155,6 +165,8 @@ int RunLiveBenchmark(const std::vector<int>& modes, int seconds)
 		}
 		std::vector<double> draws;
 		double total = 0.0;
+		FrameCosts costs;
+		const double startTicks = TickCpuMs();
 		CpuMeter cpu;
 		bool complete = false;
 		RunFrameLoop([&]() {
@@ -168,19 +180,26 @@ int RunLiveBenchmark(const std::vector<int>& modes, int seconds)
 			cpu.Sample();
 			complete = cpu.Elapsed() >= seconds * 1000.0;
 			return complete;
-		});
+		}, &costs);
+		const double tickMs = TickCpuMs() - startTicks;
 		if (!draws.empty()) {
 			std::sort(draws.begin(), draws.end());
 			report << std::left << std::setw(20) << def.codeName << std::right << std::fixed << std::setprecision(2)
 			       << std::setw(8) << total / draws.size() << std::setw(9) << draws[draws.size() * 95 / 100]
 			       << std::setw(8) << draws.size() * 1000.0 / cpu.Elapsed();
 			cpu.Report(report);
+			double pixels = 0.0;
+			std::stringstream displays;
 			for (HWND hwnd : MonitorWindows()) {
 				RECT rect{};
 				GetClientRect(hwnd, &rect);
-				report << "  " << rect.right << "x" << rect.bottom;
+				pixels += static_cast<double>(rect.right) * rect.bottom;
+				displays << "  " << rect.right << "x" << rect.bottom;
 			}
-			report << '\n';
+			report << std::setw(9) << cpu.PeakShortAt() / 1000.0 << std::setw(9) << cpu.Percent(tickMs);
+			for (ULONG64 cycles : costs.cycles) report << std::setw(9) << cpu.Percent(SystemMetrics::CyclesToMs(cycles));
+			report << std::setw(9) << costs.sentPixels * 100.0 / (pixels * draws.size())
+			       << std::setw(9) << static_cast<double>(costs.sentRects) / draws.size() << displays.str() << '\n';
 			report.flush();
 		}
 		CloseMonitorWindows();
@@ -297,7 +316,7 @@ int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, bool 
 	LARGE_INTEGER totalStart, totalEnd;
 	QueryPerformanceCounter(&totalStart);
 
-	const double sessionStartMs = CpuMs();
+	const double sessionStartMs = SystemMetrics::ProcessCpuMs();
 	DWORD initialGdiHandles = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
 	DWORD peakGdiHandles = initialGdiHandles;
 
@@ -532,7 +551,7 @@ int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, bool 
 		DestroyWindow(benchWnd);
 	}
 
-	const double totalProcCpuMs = CpuMs() - sessionStartMs;
+	const double totalProcCpuMs = SystemMetrics::ProcessCpuMs() - sessionStartMs;
 	ProcessMetrics finalMetrics = SystemMetrics::GetCurrentMetrics();
 	if (finalMetrics.gdiHandles > peakGdiHandles) peakGdiHandles = finalMetrics.gdiHandles;
 

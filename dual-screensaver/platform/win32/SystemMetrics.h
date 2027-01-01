@@ -13,6 +13,10 @@ struct ProcessMetrics {
 };
 
 namespace SystemMetrics {
+    // CPU time used so far by the process and by the calling thread, measured in cycles.
+    double ProcessCpuMs();
+    double ThreadCpuMs();
+    double CyclesToMs(ULONG64 cycles);
     double GetCpuUsage();
     double GetVramUsageMB(char* outAdapterName = nullptr, size_t nameBufSize = 0);
     ProcessMetrics GetCurrentMetrics();

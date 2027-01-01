@@ -1,4 +1,5 @@
 #include "SystemMetrics.h"
+#include <algorithm>
 #include <psapi.h>
 #include <dxgi.h>
 #include <dxgi1_4.h>
@@ -10,54 +11,56 @@
 
 namespace SystemMetrics {
 
+// Cycle counts are exact, while GetProcessTimes counts whole 15.6 ms clock ticks, which is far
+// too coarse for a saver that works a few milliseconds per frame.
+static double CyclesPerMs()
+{
+	static const double s_rate = []() {
+		LARGE_INTEGER freq, from, to;
+		QueryPerformanceFrequency(&freq);
+		QueryPerformanceCounter(&from);
+		const ULONG64 start = ReadTimeStampCounter();
+		Sleep(50);
+		QueryPerformanceCounter(&to);
+		const ULONG64 end = ReadTimeStampCounter();
+		return static_cast<double>(end - start) * freq.QuadPart / (1000.0 * (to.QuadPart - from.QuadPart));
+	}();
+	return s_rate;
+}
+
+double CyclesToMs(ULONG64 cycles) { return static_cast<double>(cycles) / CyclesPerMs(); }
+
+double ProcessCpuMs()
+{
+	ULONG64 cycles = 0;
+	QueryProcessCycleTime(GetCurrentProcess(), &cycles);
+	return CyclesToMs(cycles);
+}
+
+double ThreadCpuMs()
+{
+	ULONG64 cycles = 0;
+	QueryThreadCycleTime(GetCurrentThread(), &cycles);
+	return CyclesToMs(cycles);
+}
+
 double GetCpuUsage()
 {
-	static ULONGLONG s_lastSystemTime = 0;
-	static ULONGLONG s_lastProcessTime = 0;
+	static ULONGLONG s_lastMs = 0;
+	static double s_lastCpuMs = 0.0;
 	static double s_cpuPercent = 0.0;
-	static DWORD s_numCores = 0;
 
-	if (s_numCores == 0)
-	{
-		SYSTEM_INFO sysInfo;
-		GetSystemInfo(&sysInfo);
-		s_numCores = sysInfo.dwNumberOfProcessors ? sysInfo.dwNumberOfProcessors : 1;
+	const ULONGLONG now = GetTickCount64();
+	if (s_lastMs != 0 && now - s_lastMs < 200) return s_cpuPercent;
+
+	const double cpuMs = ProcessCpuMs();
+	if (s_lastMs != 0) {
+		SYSTEM_INFO info;
+		GetSystemInfo(&info);
+		s_cpuPercent = (std::min)(100.0, (cpuMs - s_lastCpuMs) * 100.0 / (static_cast<double>(now - s_lastMs) * info.dwNumberOfProcessors));
 	}
-
-	FILETIME ftCreation, ftExit, ftKernel, ftUser, ftNow;
-	GetSystemTimeAsFileTime(&ftNow);
-	if (!GetProcessTimes(GetCurrentProcess(), &ftCreation, &ftExit, &ftKernel, &ftUser))
-	{
-		return 0.0;
-	}
-
-	ULARGE_INTEGER now, kernel, user;
-	now.LowPart = ftNow.dwLowDateTime; now.HighPart = ftNow.dwHighDateTime;
-	kernel.LowPart = ftKernel.dwLowDateTime; kernel.HighPart = ftKernel.dwHighDateTime;
-	user.LowPart = ftUser.dwLowDateTime; user.HighPart = ftUser.dwHighDateTime;
-
-	ULONGLONG currentSystemTime = now.QuadPart;
-	ULONGLONG currentProcessTime = kernel.QuadPart + user.QuadPart;
-
-	if (s_lastSystemTime != 0)
-	{
-		ULONGLONG sysDiff = currentSystemTime - s_lastSystemTime;
-		ULONGLONG procDiff = currentProcessTime - s_lastProcessTime;
-		// Refresh every ~200ms
-		if (sysDiff >= 2000000)
-		{
-			double percent = ((double)procDiff / (double)(sysDiff * s_numCores)) * 100.0;
-			s_cpuPercent = (percent < 0.0) ? 0.0 : ((percent > 100.0) ? 100.0 : percent);
-			s_lastSystemTime = currentSystemTime;
-			s_lastProcessTime = currentProcessTime;
-		}
-	}
-	else
-	{
-		s_lastSystemTime = currentSystemTime;
-		s_lastProcessTime = currentProcessTime;
-	}
-
+	s_lastMs = now;
+	s_lastCpuMs = cpuMs;
 	return s_cpuPercent;
 }
 
