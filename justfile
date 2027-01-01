@@ -108,12 +108,13 @@ debug:
     @Write-Host "==> Building Debug (x64)..." -ForegroundColor Cyan
     & "{{msbuild}}" {{solution}} /p:Configuration=Debug /p:Platform=x64 /v:minimal /nologo
 
+# Recipes that pass {{args}} to a script in tools/ end it with a space, or PowerShell would drop it when it is empty.
+
 # Run headless performance benchmark & GDI leak tests: all savers, or any you name (e.g. 'just bench', 'just bench 4k', 'just bench blood', 'just bench 4k perlin,curl,12')
 [windows]
 bench *args: build
     @Write-Host "`n==> Running Headless Benchmark Suite..." -ForegroundColor Yellow
-    Start-Process -FilePath "{{bin}}" -ArgumentList ("--benchmark " + "{{args}}").Trim() -Wait -NoNewWindow
-    @Get-Content benchmark_report.txt
+    powershell -NoProfile -ExecutionPolicy Bypass -File "{{justfile_directory()}}\tools\bench-run.ps1" -Exe "{{bin}}" -Kind headless -Options "{{args}} "; exit $LASTEXITCODE
 
 # Run the headless benchmark: all savers, or any you name (e.g. 'just bench', 'just bench 4k', 'just bench blood', 'just bench 4k perlin,curl,12')
 [unix]
@@ -131,6 +132,11 @@ golden *args: build
 [linux]
 golden *args: build
     {{app}} --golden tests/golden/linux.txt {{args}}
+
+# Check that this build draws the same pixels as an older commit or .exe: 600 frames at two sizes, all savers or any you name (e.g. 'just golden-compare HEAD~1 blood,melt', add '4k' for a third size)
+[windows]
+golden-compare before *args: build
+    powershell -NoProfile -ExecutionPolicy Bypass -File "{{justfile_directory()}}\tools\golden-compare.ps1" -Before "{{before}}" -After "{{bin}}" -Options "{{args}} "; exit $LASTEXITCODE
 
 # Regenerate tests/golden/windows.txt after an intended visual change: all savers, or only those you name
 [windows]
@@ -152,15 +158,20 @@ bench-visual *args: build
     Start-Process -FilePath "{{bin}}" -ArgumentList ("--benchmark visual " + "{{args}}").Trim() -Wait -NoNewWindow
     @Get-Content benchmark_report.txt
 
-# Time the real Windows saver on every monitor for 10 seconds per mode (50 with long). Input stops the suite.
+# Measure this build on screen: CPU of the whole app, its main thread and the rest of the PC, fullscreen on every monitor, 10 seconds per saver (50 with long): all, or any you name (e.g. 'just bench-live blood,stars'). Input stops it.
 [windows]
 bench-live *args: build
-    $p = Start-Process -FilePath "{{bin}}" -ArgumentList ("--benchmark live " + "{{args}}").Trim() -Wait -PassThru; Get-Content benchmark_report.txt; exit $p.ExitCode
+    powershell -NoProfile -ExecutionPolicy Bypass -File "{{justfile_directory()}}\tools\bench-run.ps1" -Exe "{{bin}}" -Kind live -Options "{{args}} "; exit $LASTEXITCODE
 
 # Compare the CPU use of this build with an older commit or .exe, builds taking turns; saved in build/bench/results/ (e.g. 'just bench-compare HEAD~1 blood,stars', add 'headless' to open no windows, 'once' for a quicker run)
 [windows]
 bench-compare before *args: build
-    powershell -NoProfile -ExecutionPolicy Bypass -File "{{justfile_directory()}}\tools\bench-compare.ps1" -Before "{{before}}" -After "{{bin}}" -Options "{{args}}"; exit $LASTEXITCODE
+    powershell -NoProfile -ExecutionPolicy Bypass -File "{{justfile_directory()}}\tools\bench-compare.ps1" -Before "{{before}}" -After "{{bin}}" -Options "{{args}} "; exit $LASTEXITCODE
+
+# Measure what copying pixels to a window costs, for the two limits in host/FrameLoop.cpp (opens only invisible windows)
+[windows]
+bench-copy:
+    $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -prerelease -property installationPath; cmd /c "call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul 2>nul && cmake --preset windows-release >nul && cmake --build --preset windows-release --target copy_cost && build\windows-release\copy_cost.exe"; exit $LASTEXITCODE
 
 [unix]
 bench-visual *args: build

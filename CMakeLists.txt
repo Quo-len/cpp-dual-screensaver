@@ -187,6 +187,8 @@ if(WIN32)
     add_executable(DualScreenSaver WIN32
         ${SRC}/platform/win32/dual-screensaver.cpp
         ${SRC}/platform/win32/Benchmark.cpp
+        ${SRC}/platform/win32/Golden.cpp
+        ${SRC}/platform/win32/LiveBenchmark.cpp
         ${SRC}/core/ScreensaverRegistry.cpp
         ${SRC}/core/SettingsModel.cpp
         ${RENDERERS} ${SETTINGS} ${GFX} ${UTILS} ${WIN32_BACKENDS}
@@ -212,6 +214,9 @@ if(WIN32)
     add_test(NAME golden_frames
         COMMAND DualScreenSaver --golden ${CMAKE_SOURCE_DIR}/tests/golden/windows.txt
         WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
+
+    # Built only by `just bench-copy`
+    add_executable(copy_cost EXCLUDE_FROM_ALL tools/copy_cost.cpp)
 
     add_executable(single_instance_test tests/single_instance_test.cpp)
     target_link_options(single_instance_test PRIVATE /ENTRY:wmainCRTStartup)

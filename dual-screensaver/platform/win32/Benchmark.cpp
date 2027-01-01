@@ -1,15 +1,13 @@
 #include "Benchmark.h"
-#include "host/Host.h"
 #include "Settings.h"
 #include "HostScreen.h"
 #include "dual-screensaver.h"
 #include "SystemMetrics.h"
+#include "CpuMeter.h"
 #include "BackBuffer.h"
-#include "DamageCheck.h"
 #include "PixelCanvas.h"
 
 #include <iostream>
-#include <deque>
 #include <chrono>
 #include <thread>
 #include <fstream>
@@ -21,7 +19,6 @@
 #include <psapi.h>
 #include "Clock.h"
 #include "Random.h"
-#include <map>
 #include <string>
 
 #pragma comment(lib, "psapi.lib")
@@ -43,175 +40,6 @@ struct BenchResult {
 };
 
 static bool s_abortVisual = false;
-
-// What GetProcessTimes reports, in whole clock ticks: the figure many monitoring tools show.
-static double TickCpuMs()
-{
-	FILETIME created{}, exited{}, kernel{}, user{};
-	GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
-	auto ticks = [](FILETIME t) {
-		return (static_cast<ULONGLONG>(t.dwHighDateTime) << 32) | t.dwLowDateTime;
-	};
-	return static_cast<double>(ticks(kernel) + ticks(user)) / 10000.0;
-}
-
-namespace {
-
-struct CpuSample {
-	double wall;
-	double process;
-	double main;
-};
-
-// Sample on the UI thread. The process includes that thread and all render and capture workers.
-class CpuMeter {
-public:
-	CpuMeter() {
-		LARGE_INTEGER frequency;
-		QueryPerformanceFrequency(&frequency);
-		msPerTick = 1000.0 / frequency.QuadPart;
-		SYSTEM_INFO info;
-		GetSystemInfo(&info);
-		percent = 100.0 / (std::max)(1ul, info.dwNumberOfProcessors);
-		first = Read();
-		recent.push_back(first);
-	}
-
-	void Sample() {
-		const CpuSample now = Read();
-		recent.push_back(now);
-		// The F5 HUD samples at about 200 ms. Keep that peak as well as the one-second peaks.
-		while (now.wall - recent[shortStart + 1].wall >= 200.0) ++shortStart;
-		const CpuSample& shortFrom = recent[shortStart];
-		const double shortSpan = now.wall - shortFrom.wall;
-		const double shortCpu = (now.process - shortFrom.process) * percent / shortSpan;
-		if (shortSpan >= 200.0 && shortCpu > peakShort) {
-			peakShort = shortCpu;
-			peakShortAt = now.wall - first.wall;
-		}
-		while (now.wall - recent[1].wall >= 1000.0) {
-			recent.pop_front();
-			--shortStart;
-		}
-		const CpuSample& from = recent.front();
-		const double span = now.wall - from.wall;
-		if (span >= 1000.0) {
-			peakProcess = (std::max)(peakProcess, (now.process - from.process) * percent / span);
-			peakMain = (std::max)(peakMain, (now.main - from.main) * percent / span);
-		}
-	}
-
-	double Elapsed() const { return recent.back().wall - first.wall; }
-	double PeakShortAt() const { return peakShortAt; }
-	double ProcessTime() const { return recent.back().process - first.process; }
-	double Percent(double cpuMs) const { return cpuMs * percent / (std::max)(0.001, Elapsed()); }
-	void Report(std::ostream& out) const {
-		out << std::fixed << std::setprecision(2)
-		    << std::setw(9) << Percent(ProcessTime()) << std::setw(9) << Percent(recent.back().main - first.main);
-		if (Elapsed() >= 1000.0) out << std::setw(9) << peakProcess << std::setw(9) << peakMain;
-		else out << std::setw(9) << "-" << std::setw(9) << "-";
-		if (Elapsed() >= 200.0) out << std::setw(9) << peakShort;
-		else out << std::setw(9) << "-";
-	}
-
-private:
-	CpuSample Read() const {
-		const double process = SystemMetrics::ProcessCpuMs();
-		const double main = SystemMetrics::ThreadCpuMs();
-		LARGE_INTEGER now;
-		QueryPerformanceCounter(&now);
-		return { now.QuadPart * msPerTick, process, main };
-	}
-	double msPerTick, percent;
-	double peakProcess = 0, peakMain = 0, peakShort = 0, peakShortAt = 0;
-	size_t shortStart = 0;
-	CpuSample first{};
-	std::deque<CpuSample> recent;
-};
-
-constexpr const char* CPU_HEADER = "  Process     Main  Proc 1s  Main 1s Proc .2s";
-constexpr const char* CPU_NOTE = "Measured CPU % of machine: process (includes main), main thread, rolling peaks over 1 s and 200 ms (- if shorter).\n";
-
-} // namespace
-
-int RunLiveBenchmark(const std::vector<int>& modes, int seconds)
-{
-	std::ofstream report("benchmark_report.txt");
-	if (!report) return 1;
-	HANDLE mutex = CreateMutexW(nullptr, FALSE, L"Local\\DualSaverInstanceMutex");
-	if (!mutex || GetLastError() == ERROR_ALREADY_EXISTS) {
-		if (mutex) CloseHandle(mutex);
-		report << "Cannot start live benchmark while another saver is running.\n";
-		return 1;
-	}
-	report << "LIVE: " << seconds << " s per saver on all monitors, including desktop capture and presentation.\n"
-	       << CPU_NOTE << "Draw times use the slowest monitor each frame. FPS counts host frames.\n"
-	       << "At s: when the 200 ms peak ended. Ticks: the process again, as GetProcessTimes counts it. Draw to Other split Main: first display, wait for the others,\n"
-	       << "hand over changes, copy to windows, watch the desktop, messages and input. Sent: share of the displays copied per frame.\n"
-	       << "Mode                  Avg ms   P95 ms     FPS" << CPU_HEADER
-	       << "     At s    Ticks     Draw     Wait     Send    Paint  Desktop    Other   Sent %    Rects   Displays\n";
-	int result = 0;
-	for (const auto& def : ScreensaverRegistry::GetAll()) {
-		if (!modes.empty() && std::find(modes.begin(), modes.end(), def.id) == modes.end()) continue;
-		g_ModePrimary = g_ModeSecondary = def.id;
-		SeedRand(12345);
-		CreateMonitorWindows(false);
-		if (MonitorWindows().empty()) {
-			StopDesktopWatch();
-			CloseMonitorWindows();
-			report << "No monitor windows opened.\n";
-			result = 1;
-			break;
-		}
-		std::vector<double> draws;
-		double total = 0.0;
-		FrameCosts costs;
-		const double startTicks = TickCpuMs();
-		CpuMeter cpu;
-		bool complete = false;
-		RunFrameLoop([&]() {
-			double slowest = 0.0;
-			for (HWND hwnd : MonitorWindows()) {
-				auto* screen = reinterpret_cast<HostScreen*>(GetWindowLongPtr(hwnd, GWLP_USERDATA));
-				if (screen) slowest = (std::max)(slowest, screen->lastRenderTimeMs);
-			}
-			draws.push_back(slowest);
-			total += slowest;
-			cpu.Sample();
-			complete = cpu.Elapsed() >= seconds * 1000.0;
-			return complete;
-		}, &costs);
-		const double tickMs = TickCpuMs() - startTicks;
-		if (!draws.empty()) {
-			std::sort(draws.begin(), draws.end());
-			report << std::left << std::setw(20) << def.codeName << std::right << std::fixed << std::setprecision(2)
-			       << std::setw(8) << total / draws.size() << std::setw(9) << draws[draws.size() * 95 / 100]
-			       << std::setw(8) << draws.size() * 1000.0 / cpu.Elapsed();
-			cpu.Report(report);
-			double pixels = 0.0;
-			std::stringstream displays;
-			for (HWND hwnd : MonitorWindows()) {
-				RECT rect{};
-				GetClientRect(hwnd, &rect);
-				pixels += static_cast<double>(rect.right) * rect.bottom;
-				displays << "  " << rect.right << "x" << rect.bottom;
-			}
-			report << std::setw(9) << cpu.PeakShortAt() / 1000.0 << std::setw(9) << cpu.Percent(tickMs);
-			for (ULONG64 cycles : costs.cycles) report << std::setw(9) << cpu.Percent(SystemMetrics::CyclesToMs(cycles));
-			report << std::setw(9) << costs.sentPixels * 100.0 / (pixels * draws.size())
-			       << std::setw(9) << static_cast<double>(costs.sentRects) / draws.size() << displays.str() << '\n';
-			report.flush();
-		}
-		CloseMonitorWindows();
-		if (!complete) {
-			report << "Stopped early during " << def.codeName << ".\n";
-			result = 3;
-			break;
-		}
-	}
-	CloseHandle(mutex);
-	return result;
-}
 
 static LRESULT CALLBACK BenchWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
@@ -264,9 +92,10 @@ int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, bool 
 	       << " | Frames: " << benchFrames << " (" << warmupFrames << " warmup) | Engine: Win32 GDI (0% GPU)\n"
 	       << (transparent ? "                Transparent: savers with the option, keying out black included in the time\n" : "")
 	       << "==========================================================================================================\n"
-	       << CPU_NOTE << "30fps and Peak30 estimate one display at 30 FPS, average and busiest 30 consecutive frames.\n"
-	       << " #   Renderer Name                 Avg (ms)   P95 (ms)   Max FPS   30fps   Peak30    RAM (MB)   GDI Leaks  Status    "
-	       << CPU_HEADER
+	       << "App@30 and Peak@30: the whole app drawing one display at 30 FPS, average and busiest 30 consecutive frames.\n"
+	       << CPU_NOTE
+	       << " #   Renderer Name                 Avg (ms)   P95 (ms)   Max FPS  App@30  Peak@30    RAM (MB)   GDI Leaks  Status    "
+	       << CPU_HEADER << "   Others"
 	       << (transparent ? " Changed" : "") << "\n"
 	       << "----------------------------------------------------------------------------------------------------------\n";
 	logBoth(header.str());
@@ -536,6 +365,7 @@ int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, bool 
 		     << std::left << std::setw(10) << res.status;
 		line << std::right;
 		cpu.Report(line);
+		line << std::setw(9) << cpu.Others();
 		if (transparent) line << std::setw(6) << std::setprecision(1) << res.changedPct << " %";
 		line << "\n";
 		logBoth(line.str());
@@ -584,170 +414,4 @@ int RunBenchmark(int width, int height, int warmupFrames, int benchFrames, bool 
 	logBoth(summary.str());
 
 	return (totalFails == 0) ? 0 : 1;
-}
-
-namespace {
-
-constexpr int GOLDEN_W = 1280;
-constexpr int GOLDEN_H = 720;
-constexpr int GOLDEN_FRAMES[] = { 1, 30, 90 };
-constexpr uint64_t GOLDEN_CLOCK_START = 1000000;
-
-// Savers that show live data (wall clock, system load) cannot have fixed frames.
-bool GoldenSkips(int mode) { return mode == 11 || mode == 41; }
-
-uint64_t HashPixels(const uint32_t* px, size_t count) {
-	uint64_t h = 1469598103934665603ull;
-	for (size_t i = 0; i < count; ++i) {
-		h ^= px[i] & 0x00FFFFFFu;
-		h *= 1099511628211ull;
-	}
-	return h;
-}
-
-void WriteBmp(const std::string& path, const uint32_t* px, int w, int h) {
-	BITMAPFILEHEADER fh = {};
-	BITMAPINFOHEADER ih = {};
-	ih.biSize = sizeof(ih);
-	ih.biWidth = w;
-	ih.biHeight = -h;
-	ih.biPlanes = 1;
-	ih.biBitCount = 32;
-	ih.biCompression = BI_RGB;
-	fh.bfType = 0x4D42;
-	fh.bfOffBits = sizeof(fh) + sizeof(ih);
-	fh.bfSize = fh.bfOffBits + static_cast<DWORD>(w) * h * 4;
-	std::ofstream f(path, std::ios::binary);
-	f.write(reinterpret_cast<const char*>(&fh), sizeof(fh));
-	f.write(reinterpret_cast<const char*>(&ih), sizeof(ih));
-	f.write(reinterpret_cast<const char*>(px), static_cast<std::streamsize>(w) * h * 4);
-}
-
-}  // namespace
-
-int RunGolden(const std::wstring& file, bool update, const std::vector<int>& modes)
-{
-	AllocConsole();
-	FILE* fDummy;
-	freopen_s(&fDummy, "CONOUT$", "w", stdout);
-
-	for (int mode : modes) {
-		if (!GoldenSkips(mode)) continue;
-		std::wcout << g_modeNames[mode] << L" has no golden frames.\n";
-		return 2;
-	}
-
-	std::map<std::string, std::string> expected;
-	{
-		std::ifstream in(file);
-		std::string line;
-		while (std::getline(in, line)) {
-			if (!line.empty() && line.back() == '\r') line.pop_back();
-			const size_t sp = line.find(' ');
-			if (sp != std::string::npos && line[0] != '#') expected[line.substr(0, sp)] = line.substr(sp + 1);
-		}
-	}
-	if (!update && expected.empty()) {
-		std::cout << "No golden data in the given file; run with --update first.\n";
-		return 1;
-	}
-
-	HDC screenDC = GetDC(NULL);
-	DibSurface surface;
-	surface.Ensure(screenDC, GOLDEN_W, GOLDEN_H);
-	ReleaseDC(NULL, screenDC);
-	HDC memDC = surface.dc;
-	const RECT rect = { 0, 0, GOLDEN_W, GOLDEN_H };
-
-	std::stringstream out;
-	out << "# Golden frame hashes: mode frame1 frame30 frame90 at " << GOLDEN_W << "x" << GOLDEN_H
-	    << ", seed 1, 33 ms per frame. Regenerate with --golden <file> --update.\n";
-	int fails = 0;
-	int checked = 0;
-
-	for (int mode = 0; mode < g_numScreensavers; ++mode) {
-		if (GoldenSkips(mode)) continue;
-		const ScreensaverDef* def = ScreensaverRegistry::GetById(mode);
-		if (!def) continue;
-		if (!modes.empty() && std::find(modes.begin(), modes.end(), mode) == modes.end()) {
-			// Updating some savers keeps the hashes of the others.
-			const auto kept = expected.find(std::to_string(mode));
-			if (kept != expected.end()) out << mode << " " << kept->second << "\n";
-			continue;
-		}
-
-		SetTestClock(true, GOLDEN_CLOCK_START);
-		SeedRand(1);
-		HostScreen* data = new HostScreen();
-		data->isPrimary = true;
-		data->SetTerminalFont(TerminalFont(g_TextSize));
-		data->startTime = NowMs();
-
-		RenderContext ctx;
-		ctx.data = data;
-		ctx.width = GOLDEN_W;
-		ctx.height = GOLDEN_H;
-		ctx.frame = FrameFromDC(memDC);
-		int cellW = 0, cellH = 0;
-		if (GdiCellSize(memDC, data->hFont, cellW, cellH)) ctx.SetCell(cellW, cellH);
-		ctx.deltaTime = 0.033f;
-
-		ClearFrame(ctx.frame, ctx.frame.Bounds());
-		std::string hashes;
-		DamageCheck damage;
-		int unreported = 0; // the first frame with changes that the saver did not report
-		const int lastFrame = GOLDEN_FRAMES[std::size(GOLDEN_FRAMES) - 1];
-		for (int f = 1; f <= lastFrame; ++f) {
-			SetTestClock(true, GOLDEN_CLOCK_START + static_cast<uint64_t>(f) * 33);
-			ctx.frameIndex = f - 1;
-			ctx.totalTime = (f - 1) * 0.033;
-			GdiFlush();
-			if (!def->skipsClear) ClearFrame(ctx.frame, ctx.frame.Bounds());
-			data->BeginFrameDamage();
-			ScreensaverRegistry::Execute(mode, ctx);
-			data->fullRedraw = false;
-			if (!damage.Present(ctx.frame, *data, def->transparent) && unreported == 0) unreported = f;
-
-			if (std::find(std::begin(GOLDEN_FRAMES), std::end(GOLDEN_FRAMES), f) == std::end(GOLDEN_FRAMES)) continue;
-			int w = 0, h = 0;
-			const uint32_t* px = GetBackBufferPixels(memDC, w, h);
-			char buf[24];
-			sprintf_s(buf, "%016llx", static_cast<unsigned long long>(HashPixels(px, static_cast<size_t>(w) * h)));
-			const size_t slot = (hashes.size() + 1) / 17;
-			hashes += (hashes.empty() ? "" : " ") + std::string(buf);
-
-			if (!update) {
-				const std::string& want = expected[std::to_string(mode)];
-				if (want.size() < (slot + 1) * 17 - 1 || want.compare(slot * 17, 16, buf) != 0) {
-					CreateDirectoryA("golden_diff", NULL);
-					WriteBmp("golden_diff/" + std::to_string(mode) + "_" + std::to_string(f) + ".bmp", px, w, h);
-				}
-			}
-		}
-		delete data;
-
-		++checked;
-		out << mode << " " << hashes << "\n";
-		if (!update) {
-			const bool ok = expected[std::to_string(mode)] == hashes && unreported == 0;
-			if (!ok) ++fails;
-			std::cout << (ok ? "  ok    " : "  FAIL  ") << mode << "  ";
-			std::wcout << g_modeNames[mode];
-			if (unreported > 0) std::cout << ": unreported change in frame " << unreported;
-			std::cout << "\n";
-		}
-	}
-	SetTestClock(false);
-
-	surface.Release();
-
-	if (update) {
-		std::ofstream f(file, std::ios::trunc);
-		f << out.str();
-		std::cout << "Wrote golden hashes for " << checked << " savers.\n";
-		return 0;
-	}
-	std::cout << checked - fails << " / " << checked << " savers match their golden frames"
-	          << (fails ? "; mismatching frames are in golden_diff\\" : "") << "\n";
-	return fails == 0 ? 0 : 1;
 }

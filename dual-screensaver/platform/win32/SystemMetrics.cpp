@@ -5,6 +5,8 @@
 #include <dxgi1_4.h>
 #include <stdio.h>
 #include <cstring>
+#include <numeric>
+#include <vector>
 
 #pragma comment(lib, "psapi.lib")
 #pragma comment(lib, "dxgi.lib")
@@ -42,6 +44,15 @@ double ThreadCpuMs()
 	ULONG64 cycles = 0;
 	QueryThreadCycleTime(GetCurrentThread(), &cycles);
 	return CyclesToMs(cycles);
+}
+
+double IdleCpuMs()
+{
+	ULONG size = 0;
+	QueryIdleProcessorCycleTime(&size, nullptr);
+	std::vector<ULONG64> idle(size / sizeof(ULONG64));
+	if (!QueryIdleProcessorCycleTime(&size, idle.data())) return 0.0;
+	return CyclesToMs(std::accumulate(idle.begin(), idle.end(), 0ull));
 }
 
 double GetCpuUsage()

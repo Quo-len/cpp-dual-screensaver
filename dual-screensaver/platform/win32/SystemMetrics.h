@@ -16,6 +16,8 @@ namespace SystemMetrics {
     // CPU time used so far by the process and by the calling thread, measured in cycles.
     double ProcessCpuMs();
     double ThreadCpuMs();
+    // Time all processors together have spent idle since the PC started, measured in cycles.
+    double IdleCpuMs();
     double CyclesToMs(ULONG64 cycles);
     double GetCpuUsage();
     double GetVramUsageMB(char* outAdapterName = nullptr, size_t nameBufSize = 0);

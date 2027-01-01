@@ -38,7 +38,7 @@ std::string Narrow(const std::wstring& text)
 	return out;
 }
 
-// --golden <file> [--update] [savers]: without savers, all are checked or updated.
+// --golden <file> [--update] [--size 1920x1080] [--frames 600] [savers]: without savers, all are checked or updated.
 int RunGoldenFromArgs()
 {
 	int argc = 0;
@@ -47,13 +47,21 @@ int RunGoldenFromArgs()
 	bool update = false;
 	bool known = true;
 	std::vector<int> modes;
+	GoldenRun run;
 	for (int i = 1; i < argc; ++i) {
 		if (wcscmp(argv[i], L"--golden") == 0 && i + 1 < argc && argv[i + 1][0] != L'-') file = argv[++i];
 		else if (wcscmp(argv[i], L"--update") == 0) update = true;
+		else if (wcscmp(argv[i], L"--size") == 0 && i + 1 < argc) {
+			known = swscanf_s(argv[++i], L"%dx%d", &run.width, &run.height) == 2 && run.width > 0 && run.height > 0 && known;
+		}
+		else if (wcscmp(argv[i], L"--frames") == 0 && i + 1 < argc) {
+			run.frames = _wtoi(argv[++i]);
+			known = run.frames >= 30 && known;
+		}
 		else if (argv[i][0] != L'-') known = ScreensaverRegistry::AddModes(Narrow(argv[i]), modes) && known;
 	}
 	LocalFree(static_cast<HLOCAL>(argv));
-	return known ? RunGolden(file, update, modes) : 2;
+	return known ? RunGolden(file, update, modes, run) : 2;
 }
 
 // --benchmark [4k] [long] [visual|live|paced] [transparent] [savers]: words that are none of the options name the

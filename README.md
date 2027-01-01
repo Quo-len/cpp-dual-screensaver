@@ -269,18 +269,23 @@ the random pool, **←/→** move the last-used slider (hold **Shift** for ten s
 
 Windows benchmarks replace `benchmark_report.txt` on each run. Keep the same settings and displays when comparing builds.
 Use `just bench long` for 1,500 measured frames per saver after 25 warmup frames. Headless runs use a fixed seed and simulated clock.
-The measured process and main-thread percentages reflect the uncapped loop. `30fps` and `Peak30` estimate the CPU cost of one
-display at 30 FPS using the average and busiest 30 consecutive frames. CPU time is
+`App@30` and `Peak@30` are the CPU use of the whole app for one display at 30 FPS: the average and the busiest 30 consecutive frames.
+`App` and `Main` (the whole app and its main thread) reflect the uncapped loop, so use them with `paced`. `Others` is everything else
+running on the PC; a high value means that the run was disturbed. CPU time is
 measured in processor cycles. Live runs also show it in clock ticks (`Ticks`), the coarser figure other tools may report.
 
 Compare `just bench paced blood,blackhole,snow` with `just bench-live blood,blackhole,snow` for a fullscreen test at the same target rate.
-Use `just bench-live long` to include the slower phases of every saver.
+Use `just bench-live long` to include the slower phases of every saver. Without names it runs all savers, about 9 minutes.
+`just bench` and `just bench-live` also keep each report under its own name in `build/bench/results/`.
 `just bench-compare <commit or .exe> [modes] [headless] [once]` runs an older build and this one in turns, continues after an
 interruption and saves the before/after table as text and CSV in `build/bench/results/`. Live, the older commit must have the same report columns.
-Live reports split the main thread into drawing, waiting for the other displays, handing over and copying the changes, watching
+`just golden-compare <commit or .exe> [modes] [4k]` checks that two builds draw the same pixels for 600 frames, and `just bench-copy`
+measures what copying to a window costs.
+Live reports give the CPU use of the whole app, its main thread, its other threads (`Workers`) and the rest of the PC (`Others`), and an
+average of all savers. They split the main thread into drawing, waiting for the other displays, handing over and copying the changes, watching
 the desktop, and the rest, and give the share of the displays copied per frame.
 Each mode runs on all displays at their current sizes. Draw times show the slowest display per frame. Process CPU includes the
-main thread, other displays, desktop capture and presentation work in DualSaver. Windows compositor work in other processes is excluded.
+main thread, other displays, desktop capture and presentation work in DualSaver. Windows compositor work in other processes is in `Others`.
 Both reports give rolling one-second peaks and a shorter process peak near the F5 HUD's 200 ms sampling interval.
 
 > [!TIP]
@@ -342,6 +347,8 @@ just bench long          # Windows, 1,500 frames per mode
 just bench-live blood    # Windows, fullscreen on all monitors for 10 seconds
 just bench-compare HEAD~1 blood,stars           # Windows, this build against an older commit, fullscreen
 just bench-compare HEAD~1 blood,stars headless  # The same without windows
+just golden-compare HEAD~1 blood,stars          # Windows, does this build still draw the same pixels
+just bench-copy          # Windows, what copying pixels to a window costs
 just bench 4k            # Run headless benchmark in 4K (3840x2160)
 just bench <modes>       # Benchmark any modes you name, one or many (e.g., just bench blood or just bench perlin,curl,12)
 just bench 4k <modes>    # The same in 4K
