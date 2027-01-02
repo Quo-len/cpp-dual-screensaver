@@ -41,6 +41,8 @@ void PaintSidebar(ConfigState& st, HDC dc) {
     AddHit(st, all, HitKind::PoolAll, -1, full);
     AddHit(st, none, HitKind::PoolNone, -1, full);
 
+    PaintStartRow(st, dc);
+
     // Scrollable list
     RECT viewport = { 0, st.S(kListTop), sw, footerTop };
     int saved = SaveDC(dc);
@@ -112,25 +114,12 @@ void PaintSidebar(ConfigState& st, HDC dc) {
     FillRectSolid(dc, divider, t.border);
 }
 
-void PaintDetail(ConfigState& st, HDC dc) {
+// The page of the selected saver; returns the y below it.
+int PaintSaver(ConfigState& st, HDC dc, int x0, int y, int contentW, const RECT& viewport) {
     const Theme& t = st.theme;
-    const int sw = st.S(kSidebarW);
-    const int cw = ClientWidth(st.hwnd);
-    const int footerTop = DetailViewportH(st);
-    RECT viewport = { sw, 0, cw, footerTop };
-    FillRectSolid(dc, viewport, t.bg);
-
     const auto* def = ScreensaverRegistry::GetById(st.selected);
-    if (!def) return;
+    if (!def) return y;
     const SaverInfo* info = FindSaverInfo(*def);
-
-    int saved = SaveDC(dc);
-    IntersectClipRect(dc, viewport.left, viewport.top, viewport.right, viewport.bottom);
-    st.g->SetClip(Gdiplus::Rect(viewport.left, viewport.top, viewport.right - viewport.left, viewport.bottom - viewport.top));
-
-    const int x0 = sw + st.S(kPad);
-    const int contentW = cw - x0 - st.S(kPad);
-    int y = st.S(28) - st.detailScroll;
 
     // Header
     RECT cat = { x0, y, x0 + contentW, y + st.S(16) };
@@ -220,30 +209,101 @@ void PaintDetail(ConfigState& st, HDC dc) {
     }
     y += st.S(40);
 
+    return PaintSettingsCard(st, dc, def->settings, x0, y, contentW, viewport);
+}
+
+void PaintDetail(ConfigState& st, HDC dc) {
+    const Theme& t = st.theme;
+    const int sw = st.S(kSidebarW);
+    const int cw = ClientWidth(st.hwnd);
+    const int footerTop = DetailViewportH(st);
+    RECT viewport = { sw, 0, cw, footerTop };
+    FillRectSolid(dc, viewport, t.bg);
+
+    int saved = SaveDC(dc);
+    IntersectClipRect(dc, viewport.left, viewport.top, viewport.right, viewport.bottom);
+    st.g->SetClip(Gdiplus::Rect(viewport.left, viewport.top, viewport.right - viewport.left, viewport.bottom - viewport.top));
+
+    const int x0 = sw + st.S(kPad);
+    const int contentW = cw - x0 - st.S(kPad);
+    int y = st.S(28) - st.detailScroll;
+    y = st.selected == kStartPage ? PaintStartPage(st, dc, x0, y, contentW, viewport) : PaintSaver(st, dc, x0, y, contentW, viewport);
+    y += st.S(kPad);
+    st.detailContentH = y + st.detailScroll;
+
+    int viewH = footerTop;
+    if (st.detailContentH > viewH) {
+        int thumbH = (std::max)(st.S(32), viewH * viewH / st.detailContentH);
+        int thumbY = (viewH - thumbH) * st.detailScroll / (st.detailContentH - viewH);
+        RECT thumb = { cw - st.S(6), thumbY + st.S(2), cw - st.S(3), thumbY + thumbH - st.S(2) };
+        FillRound(st, thumb, 1.5f * st.scale, t.subtle, 160);
+    }
+
+    st.g->ResetClip();
+    RestoreDC(dc, saved);
+}
+
+void PaintFooter(ConfigState& st, HDC dc) {
+    const Theme& t = st.theme;
+    const int cw = ClientWidth(st.hwnd);
+    const int ch = ClientHeight(st.hwnd);
+    RECT footer = { 0, ch - st.S(kFooterH), cw, ch };
+    FillRectSolid(dc, footer, t.sidebar);
+    RECT line = { 0, footer.top, cw, footer.top + 1 };
+    FillRectSolid(dc, line, t.border);
+
+    int mid = (footer.top + footer.bottom) / 2;
+    RECT sw = { st.S(20), mid - st.S(10), st.S(60), mid + st.S(10) };
+    DrawSwitch(st, sw, g_RandomMode != 0, IsHover(st, HitKind::Randomize), true);
+    std::wstring label = L"Randomize on every launch";
+    int labelW = MeasureWidth(dc, label, st.fonts.body);
+    RECT labelRc = { sw.right + st.S(12), footer.top, sw.right + st.S(12) + labelW, footer.bottom };
+    DrawTextIn(st, dc, label, labelRc, st.fonts.body, t.text, DT_SINGLELINE | DT_VCENTER);
+    RECT randomHit = { sw.left - st.S(6), mid - st.S(16), labelRc.right + st.S(6), mid + st.S(16) };
+    AddHit(st, randomHit, HitKind::Randomize, -1, footer);
+
+    int bw = st.S(104), bh = st.S(34);
+    RECT save = { cw - st.S(20) - bw, mid - bh / 2, cw - st.S(20), mid + bh / 2 };
+    RECT cancel = { save.left - st.S(8) - bw, save.top, save.left - st.S(8), save.bottom };
+    DrawButton(st, dc, cancel, L"Cancel", false, IsHover(st, HitKind::Cancel), true);
+    DrawButton(st, dc, save, L"Save", true, IsHover(st, HitKind::Save), true);
+    AddHit(st, cancel, HitKind::Cancel, -1, footer);
+    AddHit(st, save, HitKind::Save, -1, footer);
+
+    if (HasUnsavedChanges(st)) {
+        RECT note = { labelRc.right + st.S(16), footer.top, cancel.left - st.S(16), footer.bottom };
+        DrawTextIn(st, dc, L"Unsaved changes", note, st.fonts.note, t.muted, DT_SINGLELINE | DT_VCENTER | DT_RIGHT | DT_END_ELLIPSIS);
+    }
+}
+
+} // namespace
+
+int PaintSettingsCard(ConfigState& st, HDC dc, const std::vector<SettingItem>& items, int x0, int y, int contentW, const RECT& viewport) {
+    const Theme& t = st.theme;
     const int rowPadX = st.S(18);
     const int innerW = contentW - rowPadX * 2;
     std::vector<int> rowHeights;
     int cardH = 0;
-    for (const auto& item : def->settings) {
+    for (const auto& item : items) {
         int h = st.S(44);
         if (item.description && item.description[0]) h += MeasureWrapped(dc, item.description, innerW, st.fonts.note) + st.S(2);
         rowHeights.push_back(h);
         cardH += h;
     }
-    if (def->settings.empty()) cardH = st.S(56);
+    if (items.empty()) cardH = st.S(56);
 
     RECT card = { x0, y, x0 + contentW, y + cardH + st.S(8) };
     FillRound(st, card, 8.0f * st.scale, t.card);
     StrokeRound(st, card, 8.0f * st.scale, t.border);
 
-    if (def->settings.empty()) {
+    if (items.empty()) {
         RECT msg = { x0 + rowPadX, y, card.right - rowPadX, card.bottom };
         DrawTextIn(st, dc, L"This screensaver has no adjustable settings.", msg, st.fonts.body, t.muted, DT_SINGLELINE | DT_VCENTER);
     }
 
     int ry = y + st.S(4);
-    for (size_t i = 0; i < def->settings.size(); ++i) {
-        const auto& item = def->settings[i];
+    for (size_t i = 0; i < items.size(); ++i) {
+        const auto& item = items[i];
         int idx = static_cast<int>(i);
         int rowTop = ry;
         if (i > 0) {
@@ -296,56 +356,8 @@ void PaintDetail(ConfigState& st, HDC dc) {
         }
         ry += rowHeights[i];
     }
-
-    y = card.bottom + st.S(kPad);
-    st.detailContentH = y + st.detailScroll;
-
-    int viewH = footerTop;
-    if (st.detailContentH > viewH) {
-        int thumbH = (std::max)(st.S(32), viewH * viewH / st.detailContentH);
-        int thumbY = (viewH - thumbH) * st.detailScroll / (st.detailContentH - viewH);
-        RECT thumb = { cw - st.S(6), thumbY + st.S(2), cw - st.S(3), thumbY + thumbH - st.S(2) };
-        FillRound(st, thumb, 1.5f * st.scale, t.subtle, 160);
-    }
-
-    st.g->ResetClip();
-    RestoreDC(dc, saved);
+    return card.bottom;
 }
-
-void PaintFooter(ConfigState& st, HDC dc) {
-    const Theme& t = st.theme;
-    const int cw = ClientWidth(st.hwnd);
-    const int ch = ClientHeight(st.hwnd);
-    RECT footer = { 0, ch - st.S(kFooterH), cw, ch };
-    FillRectSolid(dc, footer, t.sidebar);
-    RECT line = { 0, footer.top, cw, footer.top + 1 };
-    FillRectSolid(dc, line, t.border);
-
-    int mid = (footer.top + footer.bottom) / 2;
-    RECT sw = { st.S(20), mid - st.S(10), st.S(60), mid + st.S(10) };
-    DrawSwitch(st, sw, g_RandomMode != 0, IsHover(st, HitKind::Randomize), true);
-    std::wstring label = L"Randomize on every launch";
-    int labelW = MeasureWidth(dc, label, st.fonts.body);
-    RECT labelRc = { sw.right + st.S(12), footer.top, sw.right + st.S(12) + labelW, footer.bottom };
-    DrawTextIn(st, dc, label, labelRc, st.fonts.body, t.text, DT_SINGLELINE | DT_VCENTER);
-    RECT randomHit = { sw.left - st.S(6), mid - st.S(16), labelRc.right + st.S(6), mid + st.S(16) };
-    AddHit(st, randomHit, HitKind::Randomize, -1, footer);
-
-    int bw = st.S(104), bh = st.S(34);
-    RECT save = { cw - st.S(20) - bw, mid - bh / 2, cw - st.S(20), mid + bh / 2 };
-    RECT cancel = { save.left - st.S(8) - bw, save.top, save.left - st.S(8), save.bottom };
-    DrawButton(st, dc, cancel, L"Cancel", false, IsHover(st, HitKind::Cancel), true);
-    DrawButton(st, dc, save, L"Save", true, IsHover(st, HitKind::Save), true);
-    AddHit(st, cancel, HitKind::Cancel, -1, footer);
-    AddHit(st, save, HitKind::Save, -1, footer);
-
-    if (!Snapshot::Capture().Matches(st.saved)) {
-        RECT note = { labelRc.right + st.S(16), footer.top, cancel.left - st.S(16), footer.bottom };
-        DrawTextIn(st, dc, L"Unsaved changes", note, st.fonts.note, t.muted, DT_SINGLELINE | DT_VCENTER | DT_RIGHT | DT_END_ELLIPSIS);
-    }
-}
-
-} // namespace
 
 void Paint(ConfigState& st, HDC target) {
     int cw = ClientWidth(st.hwnd);

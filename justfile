@@ -187,13 +187,13 @@ test *args: (bench args)
 test: build
     ctest --preset {{preset}}
 
-# Pack the release files into dist/: DualScreenSaver.scr and DualScreenSaver-x64.zip
+# Pack the release files into dist/: DualSaver-Setup.exe, DualSaver-Windows-portable.zip, and for developers DualScreenSaver.scr and .exe
 [windows]
 package: build
     New-Item -ItemType Directory -Force dist | Out-Null
-    Copy-Item "{{scr}}", "{{bin}}", README.md dist/
-    Compress-Archive -Path dist/DualScreenSaver.scr, dist/DualScreenSaver.exe, dist/README.md -DestinationPath dist/DualScreenSaver-x64.zip -Force
-    Remove-Item dist/DualScreenSaver.exe, dist/README.md
+    Copy-Item "{{scr}}", "{{bin}}" dist/
+    powershell -NoProfile -ExecutionPolicy Bypass -File "{{justfile_directory()}}\tools\make-portable.ps1"; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    powershell -NoProfile -ExecutionPolicy Bypass -File "{{justfile_directory()}}\tools\make-installer.ps1"; exit $LASTEXITCODE
 
 # Pack the .deb and .tar.gz (and .rpm when rpmbuild is installed) into dist/
 [linux]

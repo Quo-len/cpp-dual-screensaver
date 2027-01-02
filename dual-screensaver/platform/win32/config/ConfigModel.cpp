@@ -145,4 +145,8 @@ void ClampScroll(ConfigState& st) {
     if (st.detailScroll < 0) st.detailScroll = 0;
 }
 
+bool HasUnsavedChanges(const ConfigState& st) {
+    return !Snapshot::Capture().Matches(st.saved) || !(st.start == st.savedStart);
+}
+
 } // namespace config

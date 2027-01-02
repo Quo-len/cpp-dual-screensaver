@@ -1,6 +1,7 @@
 #pragma once
 // Shared state and helpers of the Win32 settings window (ConfigUI.h is its public entry point).
 #include "framework.h"
+#include "Activation.h"
 #include "ScreensaverRegistry.h"
 #include "HostScreen.h"
 #include "SettingsModel.h"
@@ -26,7 +27,7 @@ struct Theme {
 
 enum class HitKind {
     None, ListRow, ListCheck, PoolAll, PoolNone, PoolSwitch, AssignPrimary, AssignSecondary,
-    ResetDefaults, Slider, ValueBox, BoolSwitch, Randomize, Cancel, Save
+    ResetDefaults, Slider, ValueBox, BoolSwitch, Randomize, Cancel, Save, StartPage, StartMode, StartNow
 };
 
 struct Hit {
@@ -51,10 +52,14 @@ constexpr int kClientW = 1020;
 constexpr int kClientH = 700;
 constexpr int kSidebarW = 300;
 constexpr int kFooterH = 68;
-constexpr int kListTop = 76;
+constexpr int kListTop = 122;
+constexpr int kStartRowTop = 72;
 constexpr int kRowH = 36;
 constexpr int kCategoryH = 34;
 constexpr int kPad = 32;
+
+// `selected` while the page about when to start is shown instead of a saver.
+constexpr int kStartPage = -1;
 
 struct ConfigState {
     HWND hwnd = nullptr;
@@ -83,6 +88,9 @@ struct ConfigState {
     bool closingEdit = false;
 
     Snapshot saved;
+    activation::Choice start;
+    activation::Choice savedStart;
+    std::vector<SettingItem> startItems; // the values of `start` that are edited like settings
 
     // Back buffer for flicker-free painting
     DibSurface back;
@@ -109,6 +117,7 @@ void BuildRows(ConfigState& st);
 int ListViewportH(const ConfigState& st);
 int DetailViewportH(const ConfigState& st);
 void ClampScroll(ConfigState& st);
+bool HasUnsavedChanges(const ConfigState& st);
 
 // Live preview (ConfigPreview.cpp)
 void RestartPreview(ConfigState& st);
@@ -128,6 +137,14 @@ void DrawSwitch(ConfigState& st, const RECT& rc, bool on, bool hover, bool enabl
 void DrawCheckbox(ConfigState& st, const RECT& rc, bool on, bool hover);
 void DrawButton(ConfigState& st, HDC dc, const RECT& rc, const std::wstring& label, bool accent, bool hover, bool enabled);
 void DrawSlider(ConfigState& st, const RECT& track, double fraction, bool hover, bool dragging);
+
+// One card with a row for each setting; returns the y below it (ConfigPaint.cpp)
+int PaintSettingsCard(ConfigState& st, HDC dc, const std::vector<SettingItem>& items, int x0, int y, int contentW, const RECT& viewport);
+
+// The page about when to start and its row above the savers (ConfigStartPage.cpp)
+void LoadStartChoice(ConfigState& st);
+void PaintStartRow(ConfigState& st, HDC dc);
+int PaintStartPage(ConfigState& st, HDC dc, int x0, int y, int contentW, const RECT& viewport);
 
 // Paints the whole window and records clickable regions in st.hits (ConfigPaint.cpp)
 void Paint(ConfigState& st, HDC target);

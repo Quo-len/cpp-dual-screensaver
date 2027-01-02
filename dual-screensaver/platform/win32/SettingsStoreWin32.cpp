@@ -1,6 +1,9 @@
 #include "SettingsStore.h"
+#include "PortableSettings.h"
 #include <windows.h>
 #include <cstring>
+#include <iterator>
+#include <system_error>
 
 namespace {
 
@@ -52,7 +55,17 @@ private:
 
 } // namespace
 
+std::optional<std::filesystem::path> PortableSettingsFile() {
+    wchar_t program[MAX_PATH * 4] = {};
+    GetModuleFileNameW(nullptr, program, static_cast<DWORD>(std::size(program)));
+    std::filesystem::path file = std::filesystem::path(program).replace_filename(L"DualSaver.ini");
+    std::error_code ec;
+    if (!std::filesystem::exists(file, ec)) return std::nullopt;
+    return file;
+}
+
 std::unique_ptr<SettingsStore> OpenSettingsStore(bool forWriting) {
+    if (const auto file = PortableSettingsFile()) return OpenIniSettingsStore(*file);
     HKEY key = NULL;
     const LSTATUS status = forWriting
         ? RegCreateKeyExW(HKEY_CURRENT_USER, REG_PATH, 0, NULL, 0, KEY_WRITE, NULL, &key, NULL)

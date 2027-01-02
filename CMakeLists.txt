@@ -186,8 +186,10 @@ if(WIN32)
     # frame test would catch.
     add_executable(DualScreenSaver WIN32
         ${SRC}/platform/win32/dual-screensaver.cpp
+        ${SRC}/platform/win32/Activation.cpp
         ${SRC}/platform/win32/Benchmark.cpp
         ${SRC}/platform/win32/Golden.cpp
+        ${SRC}/platform/win32/IdleStart.cpp
         ${SRC}/platform/win32/LiveBenchmark.cpp
         ${SRC}/core/ScreensaverRegistry.cpp
         ${SRC}/core/SettingsModel.cpp
@@ -217,6 +219,10 @@ if(WIN32)
 
     # Built only by `just bench-copy`
     add_executable(copy_cost EXCLUDE_FROM_ALL tools/copy_cost.cpp)
+
+    add_executable(idle_start_test tests/idle_start_test.cpp)
+    target_include_directories(idle_start_test PRIVATE ${SRC}/platform/win32)
+    add_test(NAME idle_start COMMAND idle_start_test)
 
     add_executable(single_instance_test tests/single_instance_test.cpp)
     target_link_options(single_instance_test PRIVATE /ENTRY:wmainCRTStartup)

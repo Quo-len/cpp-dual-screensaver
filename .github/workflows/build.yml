@@ -58,21 +58,29 @@ jobs:
           
           Copy-Item $scrPath -Destination "dist/DualScreenSaver.scr"
           Copy-Item $exePath -Destination "dist/DualScreenSaver.exe"
-          Copy-Item "README.md" -Destination "dist/README.md"
           if (Test-Path "benchmark_report.txt") {
             Copy-Item "benchmark_report.txt" -Destination "dist/benchmark_report.txt"
           }
           
-          Compress-Archive -Path "dist/DualScreenSaver.scr", "dist/DualScreenSaver.exe", "dist/README.md" -DestinationPath "dist/DualScreenSaver-x64.zip" -Force
+          ./tools/make-portable.ps1
+
+      - name: Build and test the installer
+        shell: powershell
+        run: |
+          choco install innosetup --no-progress -y
+          ./tools/make-installer.ps1
+          ./tools/make-installer.ps1 -Version 0.0.1 -Name DualSaver-Setup-older
+          ./tests/installer_test.ps1 -Setup dist/DualSaver-Setup.exe -Older dist/DualSaver-Setup-older.exe
 
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: DualScreenSaver-x64
           path: |
+            dist/DualSaver-Setup.exe
             dist/DualScreenSaver.scr
             dist/DualScreenSaver.exe
-            dist/DualScreenSaver-x64.zip
+            dist/DualSaver-Windows-portable.zip
             dist/benchmark_report.txt
           if-no-files-found: error
 
@@ -81,7 +89,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
+            dist/DualSaver-Setup.exe
             dist/DualScreenSaver.scr
             dist/DualScreenSaver.exe
-            dist/DualScreenSaver-x64.zip
+            dist/DualSaver-Windows-portable.zip
           generate_release_notes: true

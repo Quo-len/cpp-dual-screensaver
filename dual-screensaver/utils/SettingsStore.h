@@ -19,7 +19,7 @@ public:
 };
 
 // The platform's settings store, or nullptr when it cannot be opened.
-// Windows: HKCU\Software\DualSaver.
+// Windows: HKCU\Software\DualSaver, or DualSaver.ini next to the portable program.
 std::unique_ptr<SettingsStore> OpenSettingsStore(bool forWriting);
 
 // Settings kept as "Key=value" lines in a text file, written back when the store is destroyed.

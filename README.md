@@ -91,7 +91,9 @@ Every [GitHub Release](https://github.com/Quo-len/cpp-dual-screensaver/releases)
 
 | OS | File | Contents |
 | --- | --- | --- |
-| Windows 10/11 (x64) | `DualScreenSaver.scr`, `DualScreenSaver-x64.zip` | the screensaver (`.scr`), plus the same program as `.exe` |
+| Windows 10/11 (x64) | `DualSaver-Setup.exe` | the installer |
+| Windows, portable | `DualSaver-Windows-portable.zip` | one app that needs no installation and keeps its settings in `DualSaver.ini` next to it |
+| Windows, for developers | `DualScreenSaver.scr`, `DualScreenSaver.exe` | the program without an installer |
 | Debian, Ubuntu, Mint | `dualsaver_<version>_amd64.deb` | app, XScreenSaver module, menu entries |
 | Fedora, openSUSE, RHEL | `dualsaver-<version>-1.x86_64.rpm` | same as the `.deb` |
 | Other Linux (x86_64) | `dualsaver-<version>-Linux.tar.gz` | same files under `usr/` |
@@ -101,37 +103,37 @@ Every [GitHub Release](https://github.com/Quo-len/cpp-dual-screensaver/releases)
 
 ## Installation (Windows)
 
-1. Download `DualScreenSaver.scr`, right-click it and choose **Install**. This sets it as the active screensaver.
-2. Or copy it into `System32` from an **Administrator** PowerShell:
+1. Run `DualSaver-Setup.exe`. It needs no administrator rights and installs for your user only. Windows may warn about an
+   unknown publisher, because the file is not signed: click **More info** → **Run anyway**.
+   PCs with **Smart App Control** turned on block unsigned programs with no such button, so DualSaver cannot run there.
+2. Choose after how many minutes DualSaver starts, and whether transparent savers should show over your open windows.
+3. **DualSaver** in the Start menu opens the settings.
 
-   ```powershell
-   Copy-Item .\DualScreenSaver.scr C:\Windows\System32\DualScreenSaver.scr -Force
-   ```
+To update, run the newer Setup; your settings stay. To uninstall, use Windows **Settings** → **Apps**.
+For unattended installs: `DualSaver-Setup.exe /VERYSILENT /START=task|screensaver|off /MINUTES=10`.
 
-3. Open the screensaver settings (`Win + R`, then `control desk.cpl,,@screensaver`), pick **DualSaver** in the
-   **Screen saver** list, click **Settings...** to choose modes and the random pool, then **Apply** → **OK**.
+### When DualSaver starts
 
-To uninstall, choose another screensaver and delete `DualScreenSaver.scr` (from `System32` if you copied it there).
+Choose this under **When to start** in the settings. Nothing of DualSaver runs in the background either way.
 
-### Transparent Modes on Idle (Task Scheduler)
+| | Windows screensaver | Scheduled task |
+| --- | --- | --- |
+| Started by | Windows, like any other screensaver | Windows Task Scheduler, when the PC is idle |
+| Transparent savers | on black, because Windows runs screensavers on an empty desktop | over your open windows |
+| Start time | exactly the chosen minutes | the chosen minutes, or later when Windows needs longer to notice that the PC is idle |
 
-On Windows 10/11, the built-in `.scr` idle timer switches to an isolated `Screen-saver` desktop with no wallpaper or windows, so transparent modes (`glitch`, `pcb`, `walkers`, `shells`, `melt`, `snow`, `fifteen`, `blood`, `blackhole`, and `blank`, `matrix`, `fire`, `ant`, `pipes`, `bonsai` or `sand` with their **Transparent** setting on) render over a black background when triggered automatically. To run them over your **live desktop** on idle with zero background CPU/RAM overhead, use **Task Scheduler**:
+Turning one on turns the other off. With the task, DualSaver does not start during videos, games and presentations.
+Turning it off, or uninstalling, selects the screensaver you had before.
 
-1. Open `control desk.cpl,,@screensaver` and set **Screen saver** to **(None)**.
-2. Press `Win + R`, run `taskschd.msc`, and click **Create Task...** in the right pane.
-3. **General:** select **Run only when user is logged on**.
-4. **Triggers:** click **New...** and set **Begin the task** to **On idle**.
-5. **Actions:** click **New...** → **Start a program**, select `DualScreenSaver.exe` (e.g. from your build or release folder), and set **Add arguments** to `/s` (or a specific mode like `shells`).
-6. **Conditions:** set **Start the task only if the computer is idle for** (e.g. `5 minutes`), and uncheck **Stop if the computer ceases to be idle** (DualSaver already exits on mouse or keyboard input) and **Start the task only if the computer is on AC power** if on a laptop.
-7. **Settings:** set **If the task is already running** to **Do not start a new instance**.
+### Portable version
 
-Or create it in one PowerShell command (5-minute idle, replace `/s` with a mode name like `shells` if desired):
+Unpack `DualSaver-Windows-portable.zip` anywhere and open `DualSaver.exe`. It starts only when you open it; starting after
+some idle minutes needs the installed version.
 
-```powershell
-schtasks /create /tn "DualSaver" /tr "C:\Path\To\DualScreenSaver.exe" /sc ONIDLE /i 5 /f; Set-ScheduledTask -TaskName "DualSaver" -Action (New-ScheduledTaskAction -Execute "C:\Path\To\DualScreenSaver.exe" -Argument "/s") -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -DontStopOnIdleEnd -IdleDuration (New-TimeSpan -Minutes 5))
-```
+### For developers
 
-To test it immediately: `Start-ScheduledTask -TaskName "DualSaver"` (or check `LastTaskResult` with `Get-ScheduledTaskInfo -TaskName "DualSaver"`). To remove it later: `schtasks /delete /tn "DualSaver" /f`.
+`DualScreenSaver.exe` and `DualScreenSaver.scr` are the same program without an installer, for testing. Without
+arguments they open the settings; `/s` starts the saver.
 
 ---
 
@@ -219,8 +221,8 @@ Settings are stored in `~/Library/Application Support/DualSaver/settings.ini`. T
 
 | | Windows | Linux | macOS |
 | --- | --- | --- | --- |
-| Open settings | **Settings...** in the screensaver dialog, right-click the `.scr` → **Configure**, or `DualScreenSaver.exe /c` | `dualsaver --config` or *DualSaver Settings* in the menu | **All Settings...** in the screen saver's **Options...**, or `open -a DualSaver --args --config` |
-| Stored in | `HKEY_CURRENT_USER\Software\DualSaver` | `~/.config/dualsaver/settings.ini` | `~/Library/Application Support/DualSaver/settings.ini` |
+| Open settings | **DualSaver** in the Start menu, or **Settings...** in the screensaver dialog | `dualsaver --config` or *DualSaver Settings* in the menu | **All Settings...** in the screen saver's **Options...**, or `open -a DualSaver --args --config` |
+| Stored in | `HKEY_CURRENT_USER\Software\DualSaver`, portable: `DualSaver.ini` | `~/.config/dualsaver/settings.ini` | `~/Library/Application Support/DualSaver/settings.ini` |
 
 The settings window looks and works the same on every OS: pick a saver on the left to see its live preview,
 tick the savers the random pool may pick, assign the saver to the primary or secondary display, and adjust its
@@ -253,11 +255,14 @@ the random pool, **←/→** move the last-used slider (hold **Shift** for ten s
 
 | Flag                      | Purpose                                                            | Example                                     |
 | ------------------------- | ------------------------------------------------------------------ | ------------------------------------------- |
-| `/s`                      | Runs fullscreen screensaver on all monitors (default behavior)     | `DualScreenSaver.exe /s`                    |
+| (none)                    | Opens the settings                                                 | `DualScreenSaver.exe`                       |
+| `/s`                      | Runs fullscreen screensaver on all monitors                        | `DualScreenSaver.exe /s`                    |
 | `/4k`                     | Renders screensaver in full 4K (3840x2160) canvas                  | `DualScreenSaver.exe /s /4k`                |
 | `/c`                      | Opens the graphical Settings configuration dialog                  | `DualScreenSaver.exe /c`                    |
 | `/pool`                   | Opens the Randomizer Pool checklist dialog directly                | `DualScreenSaver.exe /pool`                 |
 | `/p <HWND>`               | Renders preview inside parent window handle                        | `DualScreenSaver.exe /p 123456`             |
+| `/activate task\|screensaver\|off [minutes]` | Changes how Windows starts the saver, like **When to start** in the settings | `DualScreenSaver.exe /activate task 12` |
+| `/idle`                   | What the scheduled task runs: waits until the chosen time without input is over, then starts the saver | `DualScreenSaver.exe /idle` |
 | `/debug`                  | Launches with live Performance HUD overlay enabled by default      | `DualScreenSaver.exe /debug`                |
 | `--benchmark [4k]`        | Runs headless benchmark & GDI leak test on all modes (1080p or 4K) | `DualScreenSaver.exe --benchmark 4k`        |
 | `--benchmark live [long] [modes]` | Runs the normal 30 FPS host on every monitor for 10 seconds per mode, or 50 with `long`. Input stops the suite. | `DualScreenSaver.exe --benchmark live blood,blackhole,snow` |
@@ -357,7 +362,7 @@ just config              # Launch configuration settings dialog (/c)
 just golden              # Check every mode against the golden frame hashes
 just golden <modes>      # Check only the modes you name (e.g., just golden perlin,curl,12)
 just golden-update       # Accept intended visual changes; name modes to update only those
-just package             # DualScreenSaver.scr and DualScreenSaver-x64.zip into dist/
+just package             # DualSaver-Setup.exe (needs Inno Setup 6), the portable zip, .scr and .exe into dist/
 just cmake-test          # CMake build + CTest
 just linux-test          # Linux build + tests in Docker
 just linux-package       # Linux .deb, .rpm and .tar.gz into dist/, built in Docker

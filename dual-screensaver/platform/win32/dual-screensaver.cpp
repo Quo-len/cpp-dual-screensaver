@@ -2,11 +2,14 @@
 // the golden-frame check, the Control Panel preview or the fullscreen saver (see host/).
 #include "framework.h"
 #include "host/Host.h"
+#include "Activation.h"
 #include "ConfigUI.h"
+#include "IdleStart.h"
 #include "Settings.h"
 #include "ScreensaverRegistry.h"
 #include "Benchmark.h"
 #include "Random.h"
+#include <algorithm>
 #include <cwchar>
 #include <ctime>
 #include <fstream>
@@ -125,6 +128,21 @@ int RunBenchmarkFromArgs(const wchar_t* cmdLine)
 	return RunBenchmark(width, height, 25, frames, HasArg(cmdLine, show), HasArg(cmdLine, keying), modes, paced);
 }
 
+// /activate task|screensaver|off [minutes]: what Setup calls. Without minutes they stay as they are.
+int ActivateFromArgs(std::wistringstream& words)
+{
+	activation::Choice choice = activation::Read();
+	std::wstring mode;
+	words >> mode;
+	if (mode == L"task") choice.mode = activation::StartMode::Task;
+	else if (mode == L"screensaver") choice.mode = activation::StartMode::Screensaver;
+	else if (mode == L"off") choice.mode = activation::StartMode::Off;
+	else return 2;
+	int minutes = 0;
+	if (words >> minutes) choice.minutes = std::clamp(minutes, activation::LEAST_MINUTES, activation::MOST_MINUTES);
+	return activation::Apply(choice) ? 0 : 1;
+}
+
 // "DualScreenSaver matrix" shows one saver on every display and "DualScreenSaver matrix fire"
 // one per display; the first two arguments that are not switches are taken as saver names.
 void ApplyModeArgs(const wchar_t* cmdLine)
@@ -170,6 +188,24 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPWSTR 
 	hInst = hInstance;
 	SeedRand((unsigned int)time(NULL));
 
+	std::wistringstream words(lpCmdLine);
+	std::wstring command;
+	words >> command;
+	if (command == L"/activate") return ActivateFromArgs(words);
+	if (command == L"/quit") {
+		std::wstring what;
+		words >> what;
+		activation::CloseRunning(what == L"all");
+		return 0;
+	}
+	if (command == L"/status") {
+		// For Setup, which can only read an exit code: the mode times 1000 plus the minutes.
+		const activation::Choice choice = activation::Read();
+		return static_cast<int>(choice.mode) * 1000 + choice.minutes;
+	}
+	const bool onIdle = command == L"/idle";
+	if (onIdle && !WaitForIdleStart(activation::Read().minutes)) return 0;
+
 	// Golden frames use the built-in defaults, never this machine's saved settings.
 	if (HasArg(lpCmdLine, { L"--golden" })) return RunGoldenFromArgs();
 	LoadSettings();
@@ -180,7 +216,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPWSTR 
 
 	ApplyModeArgs(lpCmdLine);
 
-	if (HasArg(lpCmdLine, { L"/pool", L"/POOL", L"/c", L"/C" })) {
+	// Opened like any other app, or a screensaver file that is opened in Explorer.
+	if (command.empty() || HasArg(lpCmdLine, { L"/pool", L"/POOL", L"/c", L"/C" })) {
 		ShowSettingsWindow(hInstance);
 		return 0;
 	}
@@ -200,5 +237,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPWSTR 
 	CreateMonitorWindows(force4K);
 	const int exitCode = RunFrameLoop();
 	if (instanceMutex) CloseHandle(instanceMutex);
+	// Windows does this itself only for the screensaver it starts.
+	if (onIdle && activation::Read().lock) LockWorkStation();
 	return exitCode;
 }

@@ -4,6 +4,11 @@
 namespace config {
 
 void RestartPreview(ConfigState& st) {
+    if (st.selected == kStartPage) {
+        st.preview.reset();
+        st.pvRect = {};
+        return;
+    }
     st.preview = std::make_unique<HostScreen>();
     st.preview->isPrimary = true;
     st.preview->isPreview = true;

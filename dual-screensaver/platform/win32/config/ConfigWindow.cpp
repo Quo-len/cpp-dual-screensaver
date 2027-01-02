@@ -38,6 +38,9 @@ void Redraw(ConfigState& st) {
 }
 
 const SettingItem* SelectedItem(const ConfigState& st, int index) {
+    if (st.selected == kStartPage) {
+        return index >= 0 && index < static_cast<int>(st.startItems.size()) ? &st.startItems[index] : nullptr;
+    }
     const auto* def = ScreensaverRegistry::GetById(st.selected);
     if (!def || index < 0 || index >= static_cast<int>(def->settings.size())) return nullptr;
     return &def->settings[index];
@@ -126,7 +129,7 @@ void SetSliderFromX(ConfigState& st, int index, int x) {
 }
 
 void Select(ConfigState& st, int id) {
-    if (id == st.selected || id < 0) return;
+    if (id == st.selected || id < kStartPage) return;
     EndEdit(st, true);
     st.selected = id;
     st.detailScroll = 0;
@@ -156,6 +159,7 @@ void MoveSelection(ConfigState& st, int direction) {
             return;
         }
     }
+    if (direction < 0) Select(st, kStartPage);
 }
 
 void ResetSelectedToDefaults(ConfigState& st) {
@@ -165,12 +169,42 @@ void ResetSelectedToDefaults(ConfigState& st) {
     RestartPreview(st);
 }
 
+// False when Windows refused the new way to start; the window then stays open.
+bool SaveAll(ConfigState& st) {
+    SaveSettings();
+    st.saved = Snapshot::Capture();
+    if (!(st.start == st.savedStart)) {
+        if (!activation::Apply(st.start)) {
+            MessageBoxW(st.hwnd, L"Windows did not accept the change under \"When to start\". Your other settings are saved.",
+                L"DualSaver", MB_OK | MB_ICONWARNING);
+            return false;
+        }
+        st.savedStart = st.start;
+    }
+    return true;
+}
+
 void FinishAndClose(ConfigState& st, bool save) {
     EndEdit(st, true);
-    if (save) SaveSettings();
-    else st.saved.Restore();
+    if (save && !SaveAll(st)) return;
+    if (!save) st.saved.Restore();
     st.saved = Snapshot::Capture();
+    st.start = st.savedStart;
     DestroyWindow(st.hwnd);
+}
+
+// A process of its own, like when Windows starts it.
+void StartNow(ConfigState& st) {
+    if (!SaveAll(st)) return;
+    wchar_t path[MAX_PATH * 4] = {};
+    GetModuleFileNameW(nullptr, path, static_cast<DWORD>(std::size(path)));
+    std::wstring command = std::wstring(L"\"") + path + L"\" /s";
+    STARTUPINFOW startup = { sizeof(startup) };
+    PROCESS_INFORMATION process = {};
+    if (!CreateProcessW(path, command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)) return;
+    AllowSetForegroundWindow(process.dwProcessId);
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
 }
 
 void Activate(ConfigState& st, const Hit& hit) {
@@ -193,6 +227,9 @@ void Activate(ConfigState& st, const Hit& hit) {
     case HitKind::Cancel:
         FinishAndClose(st, false);
         return;
+    case HitKind::StartNow:
+        StartNow(st);
+        break;
     case HitKind::Save:
         FinishAndClose(st, true);
         return;
@@ -210,6 +247,13 @@ void OnMouseDown(ConfigState& st, POINT pt) {
     switch (hit.kind) {
     case HitKind::ListRow:
         Select(st, hit.index);
+        break;
+    case HitKind::StartPage:
+        Select(st, kStartPage);
+        break;
+    case HitKind::StartMode:
+        st.start.mode = static_cast<activation::StartMode>(hit.index);
+        Redraw(st);
         break;
     case HitKind::ListCheck:
         g_RandomPool ^= (1ULL << hit.index);
@@ -397,6 +441,7 @@ LRESULT CALLBACK ConfigWindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
         case VK_UP: MoveSelection(*st, -1); return 0;
         case VK_DOWN: MoveSelection(*st, 1); return 0;
         case VK_SPACE:
+            if (st->selected == kStartPage) return 0;
             g_RandomPool ^= (1ULL << st->selected);
             Redraw(*st);
             return 0;
@@ -426,7 +471,7 @@ LRESULT CALLBACK ConfigWindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
     case WM_CLOSE:
         if (st) {
             EndEdit(*st, true);
-            if (!Snapshot::Capture().Matches(st->saved)) {
+            if (HasUnsavedChanges(*st)) {
                 int answer = MessageBoxW(hwnd, L"Save your changes before closing?", L"DualSaver",
                     MB_YESNOCANCEL | MB_ICONQUESTION);
                 if (answer == IDCANCEL) return 0;
@@ -477,6 +522,7 @@ void ShowSettingsWindow(HINSTANCE hInstance)
 
     ConfigState st;
     st.saved = Snapshot::Capture();
+    LoadStartChoice(st);
     if (g_ModePrimary >= 0 && g_ModePrimary < ScreensaverRegistry::GetCount()) st.selected = g_ModePrimary;
 
     HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"DualSaver Settings", WS_OVERLAPPEDWINDOW,

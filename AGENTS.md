@@ -45,7 +45,7 @@ dual-screensaver/                 # app sources
 ├── gfx/                          # portable drawing helpers (Frame, Color, PixelCanvas, RetroCanvas, GlyphAtlas, Overlay)
 ├── utils/                        # portable shared helpers (math, clock, OS interfaces)
 ├── assets/                       # embedded data (bad_apple.bin, headers, icons)
-├── platform/win32/               # Win32 entry point, Benchmark, HostScreen, backends, host/, config/
+├── platform/win32/               # Win32 entry point, Activation, IdleStart, Benchmark, HostScreen, backends, host/, config/
 ├── platform/posix/               # Linux/macOS backend implementations
 ├── platform/sdl/                 # SDL3 host & config UI (Linux/macOS app `dualsaver`)
 ├── platform/macos/               # macOS `.saver` bundle wrapper
@@ -54,7 +54,7 @@ dual-screensaver/                 # app sources
 ├── dual-screensaver.rc           # Win32 resources (UTF-16 LE!): dialogs, icons, RCDATA
 └── dual-screensaver.vcxproj      # MSBuild project, wildcard includes
 web/                              # the web page: plain HTML/CSS/JS, no build step or npm
-packaging/                        # icon drawings (icons/*.svg), Linux and macOS package files
+packaging/                        # icon drawings (icons/*.svg), Windows installer script, Linux and macOS package files
 tools/make_icons.py               # makes every icon file and the web sharing image from packaging/icons
 cmake/EmbedAssets.cmake           # non-Windows asset embedding (.incbin)
 cmake/WebApp.cmake                # Emscripten target, included by the web-release preset
@@ -136,12 +136,16 @@ Portable code calls an interface header; each OS provides its own `.cpp`:
 | Interface | Purpose | Windows | Linux / macOS |
 |---|---|---|---|
 | `utils/Assets.h` | built-in data, exe folder | `platform/win32/AssetsWin32.cpp` (RCDATA) | `platform/posix/AssetsPosix.cpp` + generated `AssetsEmbedded.cpp` |
-| `utils/SettingsStore.h` | key/value settings | `platform/win32/SettingsStoreWin32.cpp` (HKCU registry) | `platform/posix/SettingsStorePosix.cpp` → `utils/SettingsStoreIni.cpp` |
+| `utils/SettingsStore.h` | key/value settings | `platform/win32/SettingsStoreWin32.cpp` (HKCU registry, or `DualSaver.ini` next to the portable app) | `platform/posix/SettingsStorePosix.cpp` → `utils/SettingsStoreIni.cpp` |
 | `utils/SysInfo.h` | CPU, memory, GPU, processes | `platform/win32/SysInfoWin32.cpp` | `platform/posix/SysInfoLinux.cpp`, `SysInfoMac.cpp` |
 | `utils/Font.h` | font metrics, atlas build | `platform/win32/FontGdi.cpp` (GDI) | `platform/posix/FontPosix.cpp` (stb_truetype, system font) |
 
 The browser uses `platform/web/` for the first three (assets with `bad_apple.bin` downloaded on demand, no
 settings store because the page keeps settings in `localStorage`, simulated system readings) and `FontPosix.cpp` for fonts.
+
+`platform/win32/Activation.*` is the only code that changes how Windows starts the saver (the selected screensaver or the
+scheduled task). The settings window, Setup and the uninstaller all go through it, the last two with `/activate`, `/status`
+and `/quit`. The task runs `/idle`, and `IdleStart.*` decides whether the saver shows, waits or leaves.
 
 Win32-only helpers live in `platform/win32/`: `BackBuffer.*`, `FontGdi.*`, `SystemMetrics.*`.
 When adding a new OS dependency, add an interface header in `utils/` plus backends under
@@ -229,6 +233,8 @@ WebGL; `web/settings.js` builds the controls. Savers drawn over the desktop get 
 | Golden-frame check / accept intended changes (Windows, Linux) | `just golden` / `just golden-update` |
 | The same for only some savers, any number, by name or ID | `just golden perlin,curl,12` / `just golden-update perlin` |
 | Release files into `dist/` for this OS (.scr + zip, deb/rpm/tgz, dmg) | `just package` |
+| Build the Windows installer of the last build, needs Inno Setup 6 | `just package` or `tools/make-installer.ps1` |
+| Test the installer; changes the system, so only in Windows Sandbox or CI | `tests/installer_test.ps1` |
 | Linux app build + tests / Linux packages, in Docker from any OS | `just linux-test` / `just linux-package` |
 | Copy-paste check (jscpd via npx, settings in `.jscpd.json`) / static analysis in Docker (cppcheck, clang-tidy) | `just dupes` / `just lint` |
 | Static analysis of the Win32-only code (Visual Studio's clang-tidy, MSVC compile database) | `just lint-windows` |
@@ -270,6 +276,7 @@ CTest tests:
 - `platform_services` (Linux/macOS): assets, settings path, system readings.
 - `sdl_smoke` (Linux/macOS): every mode renders 8 frames in a hidden SDL window.
 - `web_smoke` (`web-release` only): every mode draws in Node, before and after a resize.
+- `idle_start` (Windows): when the saver that the scheduled task starts shows, waits or leaves.
 - `golden_frames` (Windows): renders 1280x720, 90 frames per mode, compares hashes of frames
   1, 30 and 90 with `tests/golden/windows.txt`; mismatching frames are dumped to `golden_diff/`. In every
   frame it also checks that the saver reported all it changed (`gfx/DamageCheck.h`).
