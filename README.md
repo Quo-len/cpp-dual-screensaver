@@ -84,6 +84,7 @@ so it needs no GPU.
 
 ## Downloads
 
+What is new in each version is in the [changelog](CHANGELOG.md).
 Every [GitHub Release](https://github.com/Quo-len/cpp-dual-screensaver/releases) carries the files below
 (Linux and macOS from v1.3.0 on). Builds of the latest commit are also attached to each run of the
 [*Portable build & tests*](https://github.com/Quo-len/cpp-dual-screensaver/actions/workflows/portable.yml) workflow
@@ -97,7 +98,9 @@ Every [GitHub Release](https://github.com/Quo-len/cpp-dual-screensaver/releases)
 | Debian, Ubuntu, Mint | `dualsaver_<version>_amd64.deb` | app, XScreenSaver module, menu entries |
 | Fedora, openSUSE, RHEL | `dualsaver-<version>-1.x86_64.rpm` | same as the `.deb` |
 | Other Linux (x86_64) | `dualsaver-<version>-Linux.tar.gz` | same files under `usr/` |
-| macOS 12+ (universal) | `DualSaver-macOS.dmg` | `DualSaver.saver` and `DualSaver.app` |
+| Linux, portable (x86_64) | `DualSaver-x86_64.AppImage` | one file that runs without installation |
+| macOS 12+ (universal) | `DualSaver-macOS.pkg` | the installer |
+| macOS, without installer | `DualSaver-macOS.dmg` | `DualSaver.saver` and `DualSaver.app` |
 
 ---
 
@@ -161,7 +164,7 @@ The package installs:
 | `/usr/bin/dualsaver` | the app (X11 and Wayland) |
 | `/usr/libexec/xscreensaver/dualsaver` | link to the app, so XScreenSaver finds it as a module |
 | `/usr/share/xscreensaver/config/dualsaver.xml` | the module's options page in XScreenSaver |
-| `/usr/share/applications/dualsaver*.desktop` | menu entries *DualSaver* and *DualSaver Settings* |
+| `/usr/share/applications/dualsaver.desktop` | menu entry *DualSaver*: opens the settings; right-click it for *Start Now* and *Random Screensaver* |
 
 ### 2. Try it
 
@@ -172,10 +175,14 @@ dualsaver --window tetris  # in a window; Esc closes it
 dualsaver --config         # settings window (also in the application menu)
 ```
 
+The AppImage needs no installation: make it executable (`chmod +x DualSaver-x86_64.AppImage`) and open it. Without
+arguments it shows the settings; `--start` and the other options work as above.
+
 ### 3. Use it as the screensaver
 
-- **XScreenSaver (X11):** add this line to the `programs:` list in `~/.xscreensaver`, then pick **DualSaver** in
-  `xscreensaver-settings`. Its options page chooses between your saved settings, a random mode or one fixed mode.
+- **XScreenSaver (X11):** open DualSaver, click **When to start** → **Add to XScreenSaver**, then pick **DualSaver** in
+  `xscreensaver-settings`. The button needs a `~/.xscreensaver`, which XScreenSaver writes when its settings are saved.
+  By hand, add the line below to the `programs:` list in that file. Its options page chooses between your saved settings, a random mode or one fixed mode.
 
   ```text
   "DualSaver"  dualsaver --xscreensaver \n\
@@ -199,21 +206,21 @@ To uninstall: `sudo apt remove dualsaver` or `sudo dnf remove dualsaver`.
 
 Requires macOS 12 Monterey or later; one universal build runs on Apple Silicon and Intel Macs.
 
-1. Open `DualSaver-macOS.dmg`.
-2. Double-click **DualSaver.saver** and choose whether to install it for you or for all users.
-3. Open **System Settings → Screen Saver** and select **DualSaver**. **Options...** picks the saver for the main
+1. Open `DualSaver-macOS.pkg` and follow the installer. Installing only for yourself needs no password.
+2. Open **System Settings → Screen Saver** and select **DualSaver**. **Options...** picks the saver for the main
    display and for the other displays.
-4. Drag **DualSaver.app** to **Applications** as well. It runs the savers fullscreen on demand and has the full
-   settings window (speeds, sizes, themes, random pool), which the screen saver shares: open it with
-   **All Settings...** in **Options...**, or `open -a DualSaver --args --config`.
+3. **DualSaver** in Applications has the full settings window (speeds, sizes, themes, random pool), which the screen
+   saver shares, and **Save and start now** under **When to start**. `open -a DualSaver --args --start` starts a saver directly.
+
+Without the installer: open `DualSaver-macOS.dmg`, double-click **DualSaver.saver** and drag **DualSaver.app** to **Applications**.
 
 > [!NOTE]
 > The builds are ad-hoc signed but not notarized, so Gatekeeper blocks them the first time. Right-click the app and
 > choose **Open**, or click **Open Anyway** in **System Settings → Privacy & Security**. For the screen saver, run
 > `xattr -dr com.apple.quarantine ~/Library/Screen\ Savers/DualSaver.saver` if macOS refuses to load it.
 
-Settings are stored in `~/Library/Application Support/DualSaver/settings.ini`. To uninstall, right-click
-**DualSaver** in the Screen Saver list and choose **Delete**, and move `DualSaver.app` to the Trash.
+Settings are stored in `~/Library/Application Support/DualSaver/settings.ini`. To uninstall, open
+**DualSaver** and click **When to start** → **Uninstall DualSaver...**.
 
 ---
 
@@ -221,7 +228,7 @@ Settings are stored in `~/Library/Application Support/DualSaver/settings.ini`. T
 
 | | Windows | Linux | macOS |
 | --- | --- | --- | --- |
-| Open settings | **DualSaver** in the Start menu, or **Settings...** in the screensaver dialog | `dualsaver --config` or *DualSaver Settings* in the menu | **All Settings...** in the screen saver's **Options...**, or `open -a DualSaver --args --config` |
+| Open settings | **DualSaver** in the Start menu, or **Settings...** in the screensaver dialog | *DualSaver* in the menu, or `dualsaver --config` | **All Settings...** in the screen saver's **Options...**, or **DualSaver** in Applications |
 | Stored in | `HKEY_CURRENT_USER\Software\DualSaver`, portable: `DualSaver.ini` | `~/.config/dualsaver/settings.ini` | `~/Library/Application Support/DualSaver/settings.ini` |
 
 The settings window looks and works the same on every OS: pick a saver on the left to see its live preview,

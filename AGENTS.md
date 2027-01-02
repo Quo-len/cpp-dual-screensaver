@@ -275,6 +275,7 @@ CTest tests:
 - `black_hole`: the Black Hole saver's whole cycle: partial redraws equal full ones, every change is reported, few desktop copies.
 - `settings_store`: INI settings round trip.
 - `retro_canvas`: arcade drawing helpers (clipping, glyphs, neon border, sparkles, popups) and `CatchUpSteps`.
+- `xscreensaver_file`: adding DualSaver to the text of `~/.xscreensaver` and removing it.
 - `overlay`: transparent saver helpers (keying out black in all three looks, premultiplied blending, `OverlayDamage`).
 - `cell_damage`: partial redraws (`CellDamage`, `TileDamage`) equal full ones and report every change; `MergeDamage` keeps all of it.
 - `settings_model`: settings window model (value clamp and rounding, labels, Cancel snapshot, sidebar rows).
@@ -310,5 +311,5 @@ headless benchmark and golden checks.
 - Don't add AI co-author trailers.
 - Don't push unless asked.
 - For a release: set the version in `dual-screensaver/Version.h` (both lines), add it to `releases` in
-  `packaging/linux/io.github.quo_len.DualSaver.metainfo.xml`, then tag `v<version>`.
+  `packaging/linux/io.github.quo_len.DualSaver.metainfo.xml` and describe it in `CHANGELOG.md`, then tag `v<version>`.
 - Text files are stored with LF in git, except `dual-screensaver.rc` (UTF-16 LE, CRLF).

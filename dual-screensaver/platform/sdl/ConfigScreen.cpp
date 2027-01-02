@@ -94,7 +94,7 @@ void SetSliderFromX(State& st, int index, int x) {
 }
 
 void Select(State& st, int id) {
-    if (id == st.selected || id < 0) return;
+    if (id == st.selected || id < kStartPage) return;
     EndEdit(st, true);
     st.selected = id;
     st.detailScroll = 0;
@@ -125,6 +125,7 @@ void MoveSelection(State& st, int direction) {
             return;
         }
     }
+    if (direction < 0) Select(st, kStartPage);
 }
 
 void ResetSelectedToDefaults(State& st) {
@@ -177,6 +178,10 @@ void Activate(State& st, const Hit& hit) {
     case HitKind::ResetDefaults: ResetSelectedToDefaults(st); break;
     case HitKind::Cancel: FinishAndClose(st, false); return;
     case HitKind::Save: FinishAndClose(st, true); return;
+    case HitKind::StartNow:
+    case HitKind::ToggleXScreenSaver:
+    case HitKind::SystemSettings:
+    case HitKind::Uninstall: RunStartAction(st, hit.kind); break;
     default: return;
     }
     Redraw(st);
@@ -189,6 +194,9 @@ void OnMouseDown(State& st, int x, int y) {
     switch (hit.kind) {
     case HitKind::ListRow:
         Select(st, hit.index);
+        break;
+    case HitKind::StartPage:
+        Select(st, kStartPage);
         break;
     case HitKind::ListCheck:
         g_RandomPool ^= (1ULL << hit.index);
@@ -284,6 +292,7 @@ void OnKeyDown(State& st, const SDL_KeyboardEvent& key) {
     case SDLK_UP: MoveSelection(st, -1); break;
     case SDLK_DOWN: MoveSelection(st, 1); break;
     case SDLK_SPACE:
+        if (st.selected == kStartPage) break;
         g_RandomPool ^= (1ULL << st.selected);
         Redraw(st);
         break;
@@ -402,7 +411,7 @@ void Present(State& st, bool tick) {
 
 } // namespace
 
-int RunConfigScreen() {
+int RunConfigScreen(bool& startSaver) {
     // Closing the window asks about unsaved changes first, so it must not also quit the app.
     SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
     State st;
@@ -457,5 +466,6 @@ int RunConfigScreen() {
     if (st.texture) SDL_DestroyTexture(st.texture);
     SDL_DestroyRenderer(st.renderer);
     SDL_DestroyWindow(st.window);
+    startSaver = st.startSaver;
     return 0;
 }

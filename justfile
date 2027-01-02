@@ -195,17 +195,19 @@ package: build
     powershell -NoProfile -ExecutionPolicy Bypass -File "{{justfile_directory()}}\tools\make-portable.ps1"; if ($LASTEXITCODE) { exit $LASTEXITCODE }
     powershell -NoProfile -ExecutionPolicy Bypass -File "{{justfile_directory()}}\tools\make-installer.ps1"; exit $LASTEXITCODE
 
-# Pack the .deb and .tar.gz (and .rpm when rpmbuild is installed) into dist/
+# Pack the .deb, .tar.gz and .AppImage (and .rpm when rpmbuild is installed) into dist/
 [linux]
 package: build
     cd build/{{preset}} && cpack -G "DEB;TGZ$(command -v rpmbuild >/dev/null && echo ';RPM')"
     mkdir -p dist
     for f in build/{{preset}}/*.deb build/{{preset}}/*.rpm build/{{preset}}/*.tar.gz; do [ ! -e "$f" ] || cp "$f" dist/; done
+    sh tools/make-appimage.sh build/{{preset}}
     @ls -l dist
 
-# Pack DualSaver.app and DualSaver.saver, ad-hoc signed, into dist/DualSaver-macOS.dmg
+# Pack DualSaver.app and DualSaver.saver, ad-hoc signed, into dist/: the installer DualSaver-macOS.pkg and DualSaver-macOS.dmg
 [macos]
 package: build
+    sh tools/make-macos-pkg.sh build/{{preset}}
     rm -rf dist/DualSaver && mkdir -p dist/DualSaver
     cp -R build/{{preset}}/DualSaver.app build/{{preset}}/DualSaver.saver README.md dist/DualSaver/
     codesign --force --deep --sign - dist/DualSaver/DualSaver.app

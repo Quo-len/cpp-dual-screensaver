@@ -2,17 +2,17 @@
 Type=Application
 Name=DualSaver
 GenericName=Screensaver
-Comment=Screensavers for every monitor: simulations, fractals, ASCII art and self-playing retro games
-Exec=dualsaver
+Comment=Choose screensavers for every monitor and change their settings
+Exec=dualsaver --config
 Icon=dualsaver
 Terminal=false
-Categories=Graphics;Amusement;
-Keywords=screensaver;screen saver;animation;matrix;ascii;retro;monitor;
-Actions=Settings;Random;
+Categories=Settings;DesktopSettings;
+Keywords=screensaver;screen saver;preferences;animation;matrix;ascii;retro;monitor;
+Actions=Start;Random;
 
-[Desktop Action Settings]
-Name=Settings
-Exec=dualsaver --config
+[Desktop Action Start]
+Name=Start Now
+Exec=dualsaver
 
 [Desktop Action Random]
 Name=Random Screensaver

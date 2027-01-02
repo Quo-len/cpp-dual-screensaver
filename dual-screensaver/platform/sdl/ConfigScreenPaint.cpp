@@ -41,6 +41,8 @@ void PaintSidebar(State& st) {
     AddHit(st, all, HitKind::PoolAll, -1, full);
     AddHit(st, none, HitKind::PoolNone, -1, full);
 
+    PaintStartRow(st);
+
     // Scrollable list
     const Rect viewport = { 0, st.S(kListTop), sw, footerTop };
     p.PushClip(viewport);
@@ -118,24 +120,14 @@ void PaintValueEdit(State& st, const Rect& box) {
     st.painter.PopClip();
 }
 
-void PaintDetail(State& st) {
+// The page of the selected saver; returns the y below it.
+int PaintSaver(State& st, int x0, int y, int contentW, const Rect& viewport) {
     const Theme& t = st.theme;
     ui::Painter& p = st.painter;
     const Fonts& f = st.fonts;
-    const int sw = st.S(kSidebarW);
-    const int cw = st.width;
-    const int footerTop = DetailViewportH(st);
-    const Rect viewport = { sw, 0, cw, footerTop };
-    p.FillRect(viewport, t.bg);
-
     const ScreensaverDef* def = ScreensaverRegistry::GetById(st.selected);
-    if (!def) return;
+    if (!def) return y;
     const SaverInfo* info = FindSaverInfo(*def);
-
-    p.PushClip(viewport);
-    const int x0 = sw + st.S(kPad);
-    const int contentW = cw - x0 - st.S(kPad);
-    int y = st.S(28) - st.detailScroll;
 
     // Header
     f.caps.Draw(p, kCategoryNames[CategoryOf(*def)], { x0, y, x0 + contentW, y + st.S(16) }, t.accent, ui::kVCenter);
@@ -277,8 +269,24 @@ void PaintDetail(State& st) {
         }
         ry += rowHeights[i];
     }
+    return card.y1;
+}
 
-    y = card.y1 + st.S(kPad);
+void PaintDetail(State& st) {
+    const Theme& t = st.theme;
+    ui::Painter& p = st.painter;
+    const int sw = st.S(kSidebarW);
+    const int cw = st.width;
+    const int footerTop = DetailViewportH(st);
+    const Rect viewport = { sw, 0, cw, footerTop };
+    p.FillRect(viewport, t.bg);
+
+    p.PushClip(viewport);
+    const int x0 = sw + st.S(kPad);
+    const int contentW = cw - x0 - st.S(kPad);
+    int y = st.S(28) - st.detailScroll;
+    y = st.selected == kStartPage ? PaintStartPage(st, x0, y, contentW, viewport) : PaintSaver(st, x0, y, contentW, viewport);
+    y += st.S(kPad);
     st.detailContentH = y + st.detailScroll;
 
     const int viewH = footerTop;

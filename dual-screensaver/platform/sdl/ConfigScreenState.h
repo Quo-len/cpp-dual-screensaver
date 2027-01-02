@@ -16,7 +16,9 @@ using ui::Rect;
 
 constexpr int kSidebarW = 300;
 constexpr int kFooterH = 68;
-constexpr int kListTop = 76;
+constexpr int kListTop = 122;
+constexpr int kStartRowTop = 72;
+constexpr int kStartPage = -1; // `selected` while the page about when to start is shown
 constexpr int kRowH = 36;
 constexpr int kCategoryH = 34;
 constexpr int kPad = 32;
@@ -29,7 +31,8 @@ struct Theme {
 
 enum class HitKind {
     None, ListRow, ListCheck, PoolAll, PoolNone, PoolSwitch, AssignPrimary, AssignSecondary,
-    ResetDefaults, Slider, ValueBox, BoolSwitch, Randomize, Cancel, Save
+    ResetDefaults, Slider, ValueBox, BoolSwitch, Randomize, Cancel, Save,
+    StartPage, StartNow, ToggleXScreenSaver, SystemSettings, Uninstall
 };
 
 struct Hit {
@@ -68,6 +71,7 @@ struct State {
     float scale = 1.0f;         // layout pixels per 96-dpi unit
     float density = 1.0f;       // pixels per window coordinate (mouse events)
     bool running = true;
+    bool startSaver = false; // after the window has closed
     bool dirty = true;
 
     Theme theme;
@@ -119,6 +123,11 @@ void DrawCheckbox(State& st, const Rect& rc, bool on, bool hover);
 void DrawButton(State& st, const Rect& rc, const std::wstring& label, bool accent, bool hover, bool enabled,
                 bool checked = false);
 void DrawSlider(State& st, const Rect& track, double fraction, bool hover, bool dragging);
+
+// The page about when to start (ConfigScreenStart.cpp). Painting returns the y below it.
+void PaintStartRow(State& st);
+int PaintStartPage(State& st, int x0, int y, int contentW, const Rect& viewport);
+void RunStartAction(State& st, HitKind kind);
 
 // Painting (ConfigScreenPaint.cpp): repaints the whole window and collects the hit areas.
 void Paint(State& st);

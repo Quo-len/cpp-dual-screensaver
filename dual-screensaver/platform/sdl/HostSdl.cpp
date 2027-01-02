@@ -177,6 +177,9 @@ struct Screen {
 };
 
 bool ParseArgs(int argc, char** argv, Options& o) {
+#ifdef __APPLE__
+    o.config = argc == 1; // opened from the Finder or Launchpad
+#endif
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
         auto is = [a](const char* name) { return std::strcmp(a, name) == 0; };
@@ -190,6 +193,7 @@ bool ParseArgs(int argc, char** argv, Options& o) {
         else if (is("--random")) o.random = true;
         else if (is("--smoke")) o.smoke = true;
         else if (is("--config")) o.config = true;
+        else if (is("--start")) o.config = false;
         else if (is("--update")) o.update = true;
         else if (is("--xscreensaver")) o.xscreensaver = true;
         else if (is("--xscreensaver-config")) {
@@ -220,7 +224,7 @@ bool ParseArgs(int argc, char** argv, Options& o) {
         else if (a[0] != '-' && o.modeCount < 2) o.modes[o.modeCount++] = a;
         else {
             std::fprintf(stderr,
-                "usage: dualsaver [mode [mode2]] [--random] [--window] [--frames N]\n"
+                "usage: dualsaver [mode [mode2]] [--start] [--random] [--window] [--frames N]\n"
                 "       dualsaver --config | --xscreensaver | --xscreensaver-config [FILE]\n"
                 "       dualsaver --golden FILE [--update] [mode,mode...] | --benchmark [visual] [4k] [mode,mode...] | --smoke [--shots DIR]\n");
             return false;
@@ -741,8 +745,14 @@ int main(int argc, char** argv) {
     int result = 0;
     if (opt.benchmark) result = RunVisualBenchmark(benchW, benchH, opt.testedModes);
     else if (opt.smoke) result = RunSmoke(opt.shotsDir);
-    else if (opt.config) result = RunConfigScreen();
-    else result = RunScreens(opt);
+    else {
+        bool startSaver = !opt.config;
+        if (opt.config) result = RunConfigScreen(startSaver);
+        if (startSaver) {
+            if (opt.config) PickRandomModes();
+            result = RunScreens(opt);
+        }
+    }
     SDL_Quit();
     return result;
 }

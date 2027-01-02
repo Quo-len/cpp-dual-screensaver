@@ -103,6 +103,10 @@ add_executable(retro_canvas_test tests/retro_canvas_test.cpp ${SRC}/gfx/RetroCan
 target_link_libraries(retro_canvas_test PRIVATE dualsaver_portable)
 add_test(NAME retro_canvas COMMAND retro_canvas_test)
 
+add_executable(xscreensaver_file_test tests/xscreensaver_file_test.cpp)
+target_include_directories(xscreensaver_file_test PRIVATE ${SRC}/utils)
+add_test(NAME xscreensaver_file COMMAND xscreensaver_file_test)
+
 add_executable(overlay_test tests/overlay_test.cpp ${SRC}/gfx/Overlay.cpp ${SRC}/gfx/PixelCanvas.cpp)
 target_include_directories(overlay_test PRIVATE ${SRC} ${SRC}/core ${SRC}/gfx ${SRC}/utils)
 add_test(NAME overlay COMMAND overlay_test)
@@ -262,6 +266,7 @@ if(DUALSAVER_SDL)
         ${SRC}/platform/sdl/ConfigScreenModel.cpp
         ${SRC}/platform/sdl/ConfigScreenPaint.cpp
         ${SRC}/platform/sdl/ConfigScreenPreview.cpp
+        ${SRC}/platform/sdl/ConfigScreenStart.cpp
         ${SRC}/platform/sdl/ConfigScreenWidgets.cpp
         ${SRC}/platform/sdl/UiDraw.cpp)
     if(WIN32)
@@ -343,7 +348,7 @@ if(DUALSAVER_SDL)
             set(dir \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBEXECDIR}/xscreensaver\")
             file(MAKE_DIRECTORY \"\${dir}\")
             file(CREATE_LINK ../../${CMAKE_INSTALL_BINDIR}/dualsaver \"\${dir}/dualsaver\" SYMBOLIC)")
-        install(FILES packaging/linux/dualsaver.desktop packaging/linux/dualsaver-settings.desktop
+        install(FILES packaging/linux/dualsaver.desktop
             DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
         install(FILES packaging/linux/io.github.quo_len.DualSaver.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
         foreach(size 48 128 256 512)
@@ -405,4 +410,10 @@ else()
             settings_model_test platform_services_test)
         target_compile_options(${t} PRIVATE -Wall -Wextra $<$<CONFIG:Release>:-O2 -ffast-math>)
     endforeach()
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        # -ffast-math computes 1 / sqrt with an instruction whose rounding depends on the processor model,
+        # and the fluid adds the differences up, so its golden frames would match on some PCs only.
+        set_source_files_properties(${SRC}/utils/FluidSolver.cpp ${SRC}/utils/FluidSpace.cpp ${SRC}/gfx/FluidLight.cpp
+            PROPERTIES COMPILE_OPTIONS "-ftrapping-math;-fno-associative-math")
+    endif()
 endif()

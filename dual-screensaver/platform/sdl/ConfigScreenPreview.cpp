@@ -8,6 +8,10 @@
 namespace config::sdl {
 
 void RestartPreview(State& st) {
+    if (st.selected == kStartPage) {
+        st.pvRect = {};
+        return;
+    }
     st.pv.data = ScreenData{};
     st.pv.data.isPrimary = true;
     st.pv.data.isPreview = true;

@@ -40,7 +40,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y g++ cmake ninja-build rpm \
+          sudo apt-get install -y g++ cmake ninja-build rpm desktop-file-utils file \
             libx11-dev libxext-dev libxcursor-dev libxi-dev libxrandr-dev libxss-dev \
             libxfixes-dev libxtst-dev libwayland-dev libxkbcommon-dev wayland-protocols \
             libegl1-mesa-dev libdecor-0-dev
@@ -98,6 +98,8 @@ jobs:
         run: |
           cd build && cpack -G "DEB;RPM;TGZ"
           mkdir -p ../dist && cp *.deb *.rpm *.tar.gz ../dist/
+          cd .. && sh tools/make-appimage.sh build
+          APPIMAGE_EXTRACT_AND_RUN=1 SDL_VIDEO_DRIVER=dummy SDL_RENDER_DRIVER=software dist/DualSaver-x86_64.AppImage --smoke
 
       - name: Package macOS
         if: runner.os == 'macOS'
@@ -106,8 +108,13 @@ jobs:
           cp -R build/DualSaver.app build/DualSaver.saver README.md dist/DualSaver/
           codesign --force --deep --sign - dist/DualSaver/DualSaver.app
           codesign --force --deep --sign - dist/DualSaver/DualSaver.saver
+          sh tools/make-macos-pkg.sh build
           hdiutil create -volname DualSaver -srcfolder dist/DualSaver -ov -format UDZO dist/DualSaver-macOS.dmg
           rm -rf dist/DualSaver
+
+      - name: Test the macOS installer
+        if: runner.os == 'macOS'
+        run: sh tests/macos_pkg_test.sh dist/DualSaver-macOS.pkg
 
       - name: Upload
         if: runner.os != 'Windows'
@@ -125,4 +132,6 @@ jobs:
             dist/*.deb
             dist/*.rpm
             dist/*.tar.gz
+            dist/*.AppImage
+            dist/*.pkg
             dist/*.dmg

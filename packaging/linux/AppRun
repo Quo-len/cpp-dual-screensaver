@@ -1,0 +1,5 @@
+#!/bin/sh
+# Opened by double-click it shows the settings, like the menu entry; arguments work as for `dualsaver`.
+here=$(dirname "$(readlink -f "$0")")
+[ $# -gt 0 ] || set -- --config
+exec "$here/usr/bin/dualsaver" "$@"
