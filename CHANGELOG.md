@@ -2,6 +2,14 @@
 
 What changed for users in each release. Downloads are on the [releases page](https://github.com/Quo-len/cpp-dual-screensaver/releases).
 
+## 1.5.1 (2027-01-02)
+
+A small update that fixes unplugging a monitor on Windows.
+
+### Fixed
+
+- On Windows, the screensaver no longer closes when a monitor is unplugged or plugged in. It goes on with the monitors that are there.
+
 ## 1.5.0 (2027-01-02)
 
 Installers for Windows and macOS, portable versions, and much lower CPU use in the heaviest screensavers.

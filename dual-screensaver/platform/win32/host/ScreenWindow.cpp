@@ -5,7 +5,6 @@
 #include "Settings.h"
 #include "ScreensaverRegistry.h"
 #include "settings/ClockSettings.h"
-#include <cstdlib>
 
 namespace {
 
@@ -34,9 +33,6 @@ void OnCreate(HWND hWnd, HostScreen* data)
 
 LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
-	static POINT initialMousePos;
-	static bool mouseInitialized = false;
-
 	HostScreen* data = ScreenOf(hWnd);
 
 	switch (message)
@@ -66,19 +62,6 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		}
 		PresentWindow(hWnd, data);
 		break;
-	case WM_MOUSEMOVE:
-	{
-		if (data && data->isPreview) break;
-		POINT pt = { LOWORD(lParam), HIWORD(lParam) };
-		if (!mouseInitialized) {
-			initialMousePos = pt;
-			mouseInitialized = true;
-		}
-		else if (abs(pt.x - initialMousePos.x) > 5 || abs(pt.y - initialMousePos.y) > 5) {
-			PostQuitMessage(0);
-		}
-	}
-	break;
 	case WM_KEYDOWN:
 		if (wParam == VK_F5) {
 			g_ShowDebugHUD = !g_ShowDebugHUD;

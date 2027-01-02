@@ -8,6 +8,7 @@
 #include "Random.h"
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <ctime>
 #include <utility>
 
@@ -45,6 +46,43 @@ public:
 private:
 	static constexpr int FIRST_KEY = VK_BACK; // below it are the mouse buttons
 	std::array<bool, 256> held_ = {};
+};
+
+// Tells when the user moves the mouse. Windows moves the pointer too, right after a monitor is
+// plugged in or unplugged, and that must not end the saver.
+class MouseWatch {
+public:
+	bool Moved()
+	{
+		POINT pointer;
+		if (!GetCursorPos(&pointer)) return false;
+		const Layout layout = CurrentLayout();
+		if (layout != layout_) {
+			layout_ = layout;
+			settledMs_ = NowMs() + SETTLE_MS;
+		}
+		if (!hasStart_ || NowMs() < settledMs_) {
+			start_ = pointer;
+			hasStart_ = true;
+			return false;
+		}
+		return abs(pointer.x - start_.x) > 5 || abs(pointer.y - start_.y) > 5;
+	}
+
+private:
+	static constexpr uint64_t SETTLE_MS = 2000;
+	using Layout = std::array<int, 5>;
+
+	static Layout CurrentLayout()
+	{
+		return { GetSystemMetrics(SM_CMONITORS), GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN),
+			GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN) };
+	}
+
+	Layout layout_ = CurrentLayout();
+	uint64_t settledMs_ = 0;
+	POINT start_ = {};
+	bool hasStart_ = false;
 };
 
 LONGLONG GetQpf()
@@ -415,19 +453,16 @@ int RunFrameLoop(const std::function<bool()>& stopAfterFrame, FrameCosts* costs)
 	const LONGLONG frameTicks = qpf / 30;
 	LONGLONG nextTickQpc = QpcNow() + frameTicks;
 
-	// Layered transparent windows let mouse events pass through alpha==0 pixels, so poll cursor
-	// movement and button clicks globally when any monitor window is layered.
-	bool hasLayered = false;
-	POINT initialCursor = {};
-	bool cursorInitialized = false;
-	auto watchCursor = [&]() {
-		hasLayered = std::any_of(MonitorWindows().begin(), MonitorWindows().end(),
+	// Layered transparent windows let clicks pass through alpha==0 pixels, so poll the buttons
+	// globally when any monitor window is layered.
+	auto isAnyLayered = []() {
+		return std::any_of(MonitorWindows().begin(), MonitorWindows().end(),
 			[](HWND hwnd) { return (GetWindowLongPtr(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) != 0; });
-		cursorInitialized = hasLayered && GetCursorPos(&initialCursor);
 	};
-	watchCursor();
+	bool hasLayered = isAnyLayered();
 
 	KeyWatch keys;
+	MouseWatch mouse;
 	MSG msg = {};
 	bool running = true;
 	while (running)
@@ -443,21 +478,12 @@ int RunFrameLoop(const std::function<bool()>& stopAfterFrame, FrameCosts* costs)
 		}
 		if (!running) break;
 
-		if (hasLayered) {
-			POINT cur = {};
-			if (cursorInitialized && GetCursorPos(&cur)) {
-				if (abs(cur.x - initialCursor.x) > 5 || abs(cur.y - initialCursor.y) > 5) {
-					PostQuitMessage(0);
-					continue;
-				}
-			}
-			if ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) || (GetAsyncKeyState(VK_RBUTTON) & 0x8000)) {
-				PostQuitMessage(0);
-				continue;
-			}
+		if (hasLayered && ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) || (GetAsyncKeyState(VK_RBUTTON) & 0x8000))) {
+			PostQuitMessage(0);
+			continue;
 		}
 
-		if (keys.AnyNewPress()) {
+		if (mouse.Moved() || keys.AnyNewPress()) {
 			PostQuitMessage(0);
 			continue;
 		}
@@ -477,7 +503,7 @@ int RunFrameLoop(const std::function<bool()>& stopAfterFrame, FrameCosts* costs)
 				s_gpuLost = false;
 				GpuPresenter::GiveUp();
 				ReopenMonitorWindows();
-				watchCursor();
+				hasLayered = isAnyLayered();
 			}
 			if (stopAfterFrame && stopAfterFrame()) break;
 		}
