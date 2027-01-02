@@ -109,5 +109,16 @@ struct ScreenData {
     std::vector<IRect> desktopCopyRequests;
     std::vector<DesktopCopy> desktopCopies;
 
+    // Set by a host that can enlarge a whole picture by itself. A saver then hands over its
+    // low-resolution picture, which must stay valid until the next frame, instead of scaling it
+    // into the frame, whose pixels may be missing.
+    struct SmallPicture {
+        const uint32_t* px = nullptr;
+        int width = 0;
+        int height = 0;
+    };
+    bool takesSmallPicture = false;
+    SmallPicture smallPicture;
+
     int frameCounter = 0;
 };

@@ -1,4 +1,5 @@
 #include "FluidSolver.h"
+#include "Random.h"
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -25,6 +26,9 @@ constexpr int FADE = 32;
 constexpr int SMOOTHING[] = { 8, 8, 8, 8, 8, 6, 5, 4, 3, 3, 2, 2, 1, 1 };
 constexpr float TURN = 2.3999632f;
 constexpr float QUARTER = 1.570796f;
+// The currents start anywhere in this time, long enough that no two starts look alike.
+constexpr double LONGEST_PAST = 10000.0;
+constexpr float POUR_SPREAD = 0.7f; // how far from the middle of a pocket it starts, as a share of its room
 
 const float REACH = std::sqrt(270000.0f / USUAL_DROPS); // of a drop
 const float GRAIN_REACH = std::sqrt(90000.0f / (USUAL_DROPS * FLUID_GRAINS_PER_DROP));
@@ -46,6 +50,8 @@ inline float Wave(float angle) {
 // An angle that grows with time, kept small so it stays exact after days.
 inline float Phase(double angle) { return static_cast<float>(std::fmod(angle, 6.283185307179586)); }
 
+float Rand01() { return static_cast<float>(Rand()) / static_cast<float>(DS_RAND_MAX); }
+
 } // namespace
 
 FluidSolver::FluidSolver(FluidSpace newSpace, float newAmount)
@@ -53,6 +59,8 @@ FluidSolver::FluidSolver(FluidSpace newSpace, float newAmount)
     for (auto* v : { &x, &y, &vx, &vy, &ax, &ay }) v->assign(MOST_DROPS, 0.0f);
     for (auto* v : { &nearVx, &nearVy, &pressure, &tension }) v->assign(MOST_DROPS + Lanes::COUNT, 0.0f);
     offsets.assign(MOST_GRAINS, {});
+    time = LONGEST_PAST * Rand01();
+    side = Rand() % 2 == 0 ? 1.0f : -1.0f;
     Prepare();
     if (target > 0) Pour();
 }
@@ -132,14 +140,18 @@ void FluidSolver::FindPockets() {
 void FluidSolver::Pour() {
     count = target;
     FindPockets();
-    std::vector<int> placed(space.pockets.size(), 0);
+    std::array<FluidPoint, GROUPS> middles;
+    for (size_t i = 0; i < middles.size(); ++i) {
+        const float angle = 4.0f * QUARTER * Rand01();
+        const float away = pocketOf[i]->room * POUR_SPREAD * std::sqrt(Rand01());
+        middles[i] = { pocketOf[i]->x + away * Wave(angle), pocketOf[i]->y + away * Wave(angle + QUARTER) };
+    }
     for (int i = 0; i < count; ++i) {
-        const FluidPocket* pocket = PocketOf(i);
+        const FluidPoint& middle = middles[static_cast<size_t>(i % GROUPS)];
         const float angle = static_cast<float>(i) * TURN;
-        const int nth = placed[static_cast<size_t>(pocket - space.pockets.data())]++;
-        const float radius = 5.2f * std::sqrt(static_cast<float>(nth) + 0.5f);
-        x[i] = std::clamp(pocket->x + radius * Wave(angle), FLUID_EDGE, space.width - FLUID_EDGE);
-        y[i] = std::clamp(pocket->y + radius * Wave(angle + QUARTER), FLUID_EDGE, space.height - FLUID_EDGE);
+        const float radius = 5.2f * std::sqrt(static_cast<float>(i / GROUPS) + 0.5f);
+        x[i] = std::clamp(middle.x + radius * Wave(angle), FLUID_EDGE, space.width - FLUID_EDGE);
+        y[i] = std::clamp(middle.y + radius * Wave(angle + QUARTER), FLUID_EDGE, space.height - FLUID_EDGE);
         LeaveWalls(i, FLUID_FAR);
     }
     SeedGrains(0, count);
@@ -269,11 +281,11 @@ void FluidSolver::Drift(float dt, float flow) {
     for (int i = 0; i < count; ++i) {
         const float px = x[i];
         const float py = y[i];
-        const float fromX = px - space.width / 2.0f;
+        const float fromX = (px - space.width / 2.0f) * side;
         const float fromY = py - space.height / 2.0f;
         const float tide = Wave(0.018f * fromY + tidePhase + fromX * 0.007f);
         const float eddy = Wave(0.027f * fromX - eddyPhase + fromY * 0.011f);
-        float pushX = ax[i] + (0.037f * tide - 0.013f * eddy) * flow;
+        float pushX = ax[i] + (0.037f * tide - 0.013f * eddy) * side * flow;
         float pushY = ay[i] + (0.041f * eddy - 0.014f * tide) * flow;
 
         const size_t cell = CellAt(px, py);

@@ -35,8 +35,9 @@ public:
     // `amount` is the share of the usual number of drops, up to MOST_AMOUNT.
     static constexpr float MOST_AMOUNT = 1.5f;
     FluidSolver(FluidSpace space, float amount);
-    // The fluid starts as even discs. It looks natural after SETTLE_STEPS of these, which cost
-    // several frames of work, so they can be spread out before it is first shown.
+    // The fluid starts as even discs at random places, with the currents at a random time and maybe
+    // mirrored. It looks natural after SETTLE_STEPS of these, which cost several frames of work, so
+    // they can be spread out before it is first shown.
     static constexpr int SETTLE_STEPS = 20;
     void Settle(int steps);
 
@@ -116,6 +117,7 @@ private:
     int target = 0; // drops from here on shrink and then go
     int edge = 0;
     double time = 0.0;
+    float side = 1.0f; // -1 mirrors the currents, which slant the fluid
     std::vector<int> groupPockets; // pocket index of each group; empty without pockets
     std::array<const FluidPocket*, GROUPS> pocketOf = {}; // where the groups are drawn to now
 

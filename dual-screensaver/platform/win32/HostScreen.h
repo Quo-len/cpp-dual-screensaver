@@ -3,6 +3,8 @@
 #include "ScreenData.h"
 #include "BackBuffer.h"
 #include "FontGdi.h"
+#include "host/GpuPresenter.h"
+#include <memory>
 
 // Lines from the latest screen scan, and those two scans in a row agreed on.
 struct StableLines {
@@ -17,6 +19,7 @@ struct HostScreen : ScreenData {
     HostScreen& operator=(const HostScreen&) = delete;
     ~HostScreen() {
         back.Release();
+        hud.Release();
         ReleaseHudResources();
         if (hFont) DeleteObject(hFont);
     }
@@ -32,6 +35,9 @@ struct HostScreen : ScreenData {
 
     // Persistent off-screen back buffer, recreated only when the window size changes
     DibSurface back;
+    // Shows the window instead of `back` when set
+    std::unique_ptr<GpuPresenter> gpu;
+    DibSurface hud; // the HUD on its way into a frame of `gpu`
 
     bool hudShown = false;
 

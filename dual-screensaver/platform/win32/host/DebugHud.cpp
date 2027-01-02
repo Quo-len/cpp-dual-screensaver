@@ -54,7 +54,7 @@ void DrawDebugHUD(HDC hdc, HostScreen* data, int width, int height, int mode)
 	line(RGB(180, 200, 220), buf);
 	sprintf_s(buf, "CPU: %.1f%% | RAM: %.1f MB", pm.cpuPercent, pm.ramMB);
 	line(RGB(130, 210, 255), buf);
-	sprintf_s(buf, "GPU: ~0%% (GDI) | VRAM: %.1f MB", pm.vramMB);
+	sprintf_s(buf, "Shown by: %s | VRAM: %.1f MB", data->gpu ? "Direct3D" : "GDI", pm.vramMB);
 	line(RGB(180, 160, 255), buf);
 	sprintf_s(buf, "GDI: %lu objs | Res: %dx%d", pm.gdiHandles, width, height);
 	line(RGB(140, 170, 200), buf);

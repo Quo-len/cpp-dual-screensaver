@@ -23,9 +23,13 @@ void CloseMonitorWindows();
 const std::vector<HWND>& MonitorWindows();
 // Asks the frame loop to match the windows to the monitors again (after WM_DISPLAYCHANGE).
 void RequestMonitorReconcile();
+// Opens all windows again, when they can no longer be shown the way they were.
+void ReopenMonitorWindows();
 void ReconcileMonitorsIfRequested();
 // Drops a destroyed window; returns false while windows are being removed on purpose.
 bool ForgetMonitorWindow(HWND hwnd);
+// Destroys a window that is not in use yet, without ending the saver.
+void DiscardWindow(HWND hwnd);
 // Window Walkers over the desktop: finds the surfaces again after windows move or screen
 // content changes (polled by the frame loop between frames), and stops listening at exit.
 void RefreshDesktopPlatforms();

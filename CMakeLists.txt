@@ -186,11 +186,11 @@ if(WIN32)
     # frame test would catch.
     add_executable(DualScreenSaver WIN32
         ${SRC}/platform/win32/dual-screensaver.cpp
-        ${SRC}/platform/win32/Activation.cpp
         ${SRC}/platform/win32/Benchmark.cpp
         ${SRC}/platform/win32/Golden.cpp
         ${SRC}/platform/win32/IdleStart.cpp
         ${SRC}/platform/win32/LiveBenchmark.cpp
+        ${SRC}/platform/win32/WindowsStart.cpp
         ${SRC}/core/ScreensaverRegistry.cpp
         ${SRC}/core/SettingsModel.cpp
         ${RENDERERS} ${SETTINGS} ${GFX} ${UTILS} ${WIN32_BACKENDS}
@@ -201,7 +201,7 @@ if(WIN32)
     )
     target_include_directories(DualScreenSaver PRIVATE ${SRC} ${SRC}/core ${SRC}/gfx ${SRC}/utils ${SRC}/assets ${SRC}/platform/win32)
     target_compile_definitions(DualScreenSaver PRIVATE WIN32 _WINDOWS UNICODE _UNICODE $<$<CONFIG:Release>:NDEBUG>)
-    target_link_options(DualScreenSaver PRIVATE /DELAYLOAD:gdiplus.dll /DELAYLOAD:dwmapi.dll)
+    target_link_options(DualScreenSaver PRIVATE /DELAYLOAD:gdiplus.dll /DELAYLOAD:dwmapi.dll /DELAYLOAD:d3d11.dll /DELAYLOAD:dcomp.dll)
     # The resource compiler reports no dependencies: rebuild the resources when a file they embed
     # changes (the Source saver shows the renderer files, so its golden frames depend on them)
     set_source_files_properties(${SRC}/dual-screensaver.rc PROPERTIES

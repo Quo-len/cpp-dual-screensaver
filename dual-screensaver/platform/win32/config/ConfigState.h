@@ -1,7 +1,7 @@
 #pragma once
 // Shared state and helpers of the Win32 settings window (ConfigUI.h is its public entry point).
 #include "framework.h"
-#include "Activation.h"
+#include "WindowsStart.h"
 #include "ScreensaverRegistry.h"
 #include "HostScreen.h"
 #include "SettingsModel.h"

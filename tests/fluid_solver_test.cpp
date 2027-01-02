@@ -1,4 +1,5 @@
 #include "FluidSolver.h"
+#include "Random.h"
 #include <cmath>
 #include <cstdio>
 
@@ -81,6 +82,19 @@ static void TestNewBox() {
     Check(CheckFluid(solver, 1920, 1080, boxes) > 500, "the fluid makes room for a new box");
 }
 
+static void TestRandomStart() {
+    SeedRand(1);
+    FluidSolver first(CreateFluidSpace(1920, 1080, {}), 1.0f);
+    FluidSolver second(CreateFluidSpace(1920, 1080, {}), 1.0f);
+    first.Settle(FluidSolver::SETTLE_STEPS);
+    second.Settle(FluidSolver::SETTLE_STEPS);
+    int moved = 0;
+    for (int i = 0; i < first.DropCount(); ++i) {
+        if (std::hypot(first.DropX(i) - second.DropX(i), first.DropY(i) - second.DropY(i)) > 20.0f) ++moved;
+    }
+    Check(moved > first.DropCount() / 2, "every start is different");
+}
+
 int main() {
     TestLayout(1920, 1080, {});
     TestLayout(3440, 1440, {});
@@ -88,6 +102,7 @@ int main() {
     TestLayout(1920, 1080, { { 200.0f, 150.0f, 900.0f, 700.0f }, { 1100.0f, 400.0f, 1700.0f, 1000.0f }, { 0.0f, 1032.0f, 1920.0f, 1080.0f } });
     TestAmount();
     TestNewBox();
+    TestRandomStart();
 
     FluidSolver none(CreateFluidSpace(800, 600, { { 0.0f, 0.0f, 800.0f, 600.0f } }), 1.0f);
     none.Advance(0.55f, 1.0f);

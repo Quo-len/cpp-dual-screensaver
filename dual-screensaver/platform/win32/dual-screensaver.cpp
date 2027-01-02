@@ -2,7 +2,7 @@
 // the golden-frame check, the Control Panel preview or the fullscreen saver (see host/).
 #include "framework.h"
 #include "host/Host.h"
-#include "Activation.h"
+#include "WindowsStart.h"
 #include "ConfigUI.h"
 #include "IdleStart.h"
 #include "Settings.h"

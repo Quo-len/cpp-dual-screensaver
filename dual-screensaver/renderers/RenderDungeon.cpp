@@ -424,7 +424,10 @@ void RenderDungeon(const Frame& frame, ScreenData* data) {
     StepDungeonSimulation(s, dt);
     RenderDungeonFrame(s);
 
-    // Fullscreen DIB blit
+    if (data->takesSmallPicture) {
+        data->smallPicture = { s.fb.data(), s.virtualW, s.virtualH };
+        return;
+    }
     PresentScaledPixels(frame, 0, 0, width, height, s.fb.data(), s.virtualW, s.virtualH);
 }
 

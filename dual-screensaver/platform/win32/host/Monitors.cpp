@@ -727,6 +727,13 @@ void CloseMonitorWindows()
 	ShowCursor(TRUE);
 }
 
+void ReopenMonitorWindows()
+{
+	StopDesktopWatch();
+	CloseMonitorWindows();
+	CreateMonitorWindows(s_force4K);
+}
+
 void RequestMonitorReconcile()
 {
 	s_reconcileRequested = true;
@@ -743,6 +750,13 @@ bool ForgetMonitorWindow(HWND hwnd)
 {
 	s_windows.erase(std::remove(s_windows.begin(), s_windows.end(), hwnd), s_windows.end());
 	return !s_removingWindows;
+}
+
+void DiscardWindow(HWND hwnd)
+{
+	s_removingWindows = true;
+	DestroyWindow(hwnd);
+	s_removingWindows = false;
 }
 
 void RefreshDesktopPlatforms()

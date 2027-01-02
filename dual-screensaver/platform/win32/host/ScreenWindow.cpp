@@ -60,7 +60,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		if (data) {
 			RECT rect;
 			GetClientRect(hWnd, &rect);
-			if (!data->back.Matches(rect.right - rect.left, rect.bottom - rect.top)) {
+			if (!data->gpu && !data->back.Matches(rect.right - rect.left, rect.bottom - rect.top)) {
 				RenderFrames({ hWnd });
 			}
 		}
@@ -136,14 +136,24 @@ HWND CreateScreenWindow(const RECT& rect, bool isPrimary, HWND parent)
 {
 	const DWORD style = parent ? (WS_CHILD | WS_VISIBLE) : (WS_POPUP | WS_VISIBLE);
 	DWORD exStyle = parent ? 0 : (WS_EX_TOPMOST | WS_EX_TOOLWINDOW);
+	auto open = [&](DWORD extended) {
+		return CreateWindowExW(extended, s_windowClass, s_title, style,
+			rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
+			parent, nullptr, hInst, isPrimary ? reinterpret_cast<LPVOID>(1) : nullptr);
+	};
 	if (!parent) {
 		const int mode = isPrimary ? g_ModePrimary : g_ModeSecondary;
 		const ScreensaverDef* def = ScreensaverRegistry::GetById(mode);
-		if (def && def->IsTransparent()) {
-			exStyle |= WS_EX_LAYERED;
+		const bool transparent = def && def->IsTransparent();
+		if (GpuPresenter::Shows(def)) {
+			HWND hwnd = open(exStyle | WS_EX_NOREDIRECTIONBITMAP);
+			HostScreen* data = hwnd ? ScreenOf(hwnd) : nullptr;
+			if (data) data->gpu = GpuPresenter::Create(hwnd, transparent);
+			if (data && data->gpu) return hwnd;
+			GpuPresenter::GiveUp();
+			if (hwnd) DiscardWindow(hwnd);
 		}
+		if (transparent) exStyle |= WS_EX_LAYERED;
 	}
-	return CreateWindowExW(exStyle, s_windowClass, s_title, style,
-		rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
-		parent, nullptr, hInst, isPrimary ? reinterpret_cast<LPVOID>(1) : nullptr);
+	return open(exStyle);
 }

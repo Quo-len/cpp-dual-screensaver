@@ -42,7 +42,6 @@ struct CliffordState {
 // sin(x) to within about 4e-6 for the few-radian arguments the attractor produces.
 static inline Lanes FastSin(Lanes x) {
     constexpr float TWO_PI = 2.0f * CLIFFORD_PI;
-    constexpr float HALF_PI = 0.5f * CLIFFORD_PI;
     const Lanes turns = x * (1.0f / TWO_PI);
     const Lanes offset = Choose(Less(turns, Lanes(0.0f)), Lanes(-0.5f), Lanes(0.5f));
     x = x - TWO_PI * Lanes(IntLanes(turns + offset));

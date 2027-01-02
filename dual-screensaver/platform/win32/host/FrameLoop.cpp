@@ -6,6 +6,7 @@
 #include "DamageMerge.h"
 #include "Clock.h"
 #include "Random.h"
+#include <algorithm>
 #include <array>
 #include <ctime>
 #include <utility>
@@ -103,8 +104,18 @@ struct FrameJob {
 	const ScreensaverDef* def = nullptr;
 	int mode = 0;
 	RECT rect = { 0, 0, 0, 0 };
+	Frame frame;
 	bool showHud = false;
 };
+
+// The frame loop opens the windows again once this frame is over.
+bool s_gpuLost = false;
+
+bool LoseGpu()
+{
+	s_gpuLost = true;
+	return false;
+}
 
 // Main thread: makes sure the window has a back buffer of the right size and fills in the job.
 bool PrepareFrame(HWND hwnd, FrameJob& job)
@@ -118,7 +129,20 @@ bool PrepareFrame(HWND hwnd, FrameJob& job)
 	const int height = rect.bottom - rect.top;
 	if (width <= 0 || height <= 0) return false;
 
-	if (!data->back.Matches(width, height)) {
+	job.showHud = g_ShowDebugHUD && !data->isPreview;
+	if (data->gpu) {
+		// The HUD needs the full resolution.
+		data->takesSmallPicture = !job.showHud;
+		const ScreenData::SmallPicture& small = data->smallPicture;
+		if (job.showHud || !small.px) {
+			bool isNew = false;
+			job.frame = data->gpu->Begin(width, height, width, height, isNew);
+			if (!job.frame.px) return LoseGpu();
+			if (isNew) data->fullRedraw = true;
+		} else {
+			job.frame = { nullptr, width, height, width };
+		}
+	} else if (!data->back.Matches(width, height)) {
 		HDC hdc = GetDC(hwnd);
 		data->back.Ensure(hdc, width, height);
 		ReleaseDC(hwnd, hdc);
@@ -130,7 +154,7 @@ bool PrepareFrame(HWND hwnd, FrameJob& job)
 	job.mode = data->isPreview ? 0 : (data->isPrimary ? g_ModePrimary : g_ModeSecondary);
 	job.def = ScreensaverRegistry::GetById(job.mode);
 	job.rect = rect;
-	job.showHud = g_ShowDebugHUD && !data->isPreview;
+	if (!data->gpu) job.frame = FrameFromDC(data->back.dc);
 	if (data->hudShown && !job.showHud) data->fullRedraw = true;
 	return true;
 }
@@ -139,15 +163,11 @@ bool PrepareFrame(HWND hwnd, FrameJob& job)
 void RenderFrame(const FrameJob& job)
 {
 	HostScreen* data = job.data;
-	HDC memDC = data->back.dc;
-	int savedDC = SaveDC(memDC);
-	const Frame frame = FrameFromDC(memDC);
+	const Frame& frame = job.frame;
 
 	if (!job.def || !job.def->skipsClear) {
 		ClearFrame(frame, ToIRect(job.rect));
 	}
-	SetBkMode(memDC, OPAQUE);
-	SetBkColor(memDC, RGB(0, 0, 0));
 
 	RenderContext ctx;
 	ctx.data = data;
@@ -182,9 +202,6 @@ void RenderFrame(const FrameJob& job)
 		data->lastFpsUpdateTick = now;
 	}
 
-	RestoreDC(memDC, savedDC);
-	// GDI batches drawing per thread; the main thread copies this buffer to the screen next.
-	GdiFlush();
 }
 
 // Sets the alpha byte to 0xFF in the F5 HUD box so GDI text/shapes stay visible on layered windows.
@@ -203,6 +220,43 @@ void OpaqueHudAlpha(const Frame& frame, int width)
 	}
 }
 
+// Main thread: GDI cannot draw into the graphics card's memory, so the HUD takes a detour.
+void DrawHudIntoFrame(const FrameJob& job, int width, int height)
+{
+	HostScreen* data = job.data;
+	const IRect box = IntersectRects({ width - 330, 20, width - 20, 178 }, job.frame.Bounds());
+	if (box.Empty()) return;
+	data->hud.Ensure(NULL, box.right - box.left, box.bottom - box.top);
+	const Frame hud = FrameFromDC(data->hud.dc);
+	for (int y = 0; y < hud.height; ++y) std::copy_n(job.frame.Row(box.top + y) + box.left, hud.width, hud.Row(y));
+
+	const int savedDC = SaveDC(data->hud.dc);
+	SetViewportOrgEx(data->hud.dc, -box.left, -box.top, nullptr);
+	DrawDebugHUD(data->hud.dc, data, width, height, job.mode);
+	RestoreDC(data->hud.dc, savedDC);
+	GdiFlush();
+	for (int y = 0; y < hud.height; ++y) {
+		std::transform(hud.Row(y), hud.Row(y) + hud.width, job.frame.Row(box.top + y) + box.left,
+			[](uint32_t c) { return c | 0xFF000000u; });
+	}
+}
+
+// Main thread: the graphics card enlarges the picture that the saver handed over.
+void ShowSmallPicture(const FrameJob& job, int width, int height)
+{
+	const PhaseScope phase(FramePhase::Paint);
+	const ScreenData::SmallPicture& small = job.data->smallPicture;
+	bool isNew = false;
+	const Frame frame = job.data->gpu->Begin(small.width, small.height, width, height, isNew);
+	if (!frame.px) {
+		LoseGpu();
+		return;
+	}
+	for (int y = 0; y < small.height; ++y) std::copy_n(small.px + static_cast<size_t>(y) * small.width, small.width, frame.Row(y));
+	CountSent(small.width, small.height);
+	if (!job.data->gpu->End({ frame.Bounds() })) LoseGpu();
+}
+
 // What starting a copy to a window costs, in pixels that could be copied in that time.
 constexpr int64_t COPY_COST = 20000;
 constexpr int64_t LAYERED_COPY_COST = 180000;
@@ -218,7 +272,10 @@ void FinishFrame(const FrameJob& job)
 	const int height = job.rect.bottom - job.rect.top;
 	const bool isLayered = job.def && job.def->IsTransparent() && !data->isPreview;
 
-	if (job.showHud) {
+	if (job.showHud && data->gpu) {
+		DrawHudIntoFrame(job, width, height);
+		data->dirtyAll = true;
+	} else if (job.showHud) {
 		int savedDC = SaveDC(data->back.dc);
 		DrawDebugHUD(data->back.dc, data, width, height, job.mode);
 		RestoreDC(data->back.dc, savedDC);
@@ -232,10 +289,21 @@ void FinishFrame(const FrameJob& job)
 
 	std::vector<IRect>& changed = data->dirtyRects;
 	const IRect window = { 0, 0, width, height };
+	if (data->gpu && data->takesSmallPicture && data->smallPicture.px) {
+		if (job.frame.px) data->gpu->End({}); // its first one; no full-size frame is needed from now on
+		ShowSmallPicture(job, width, height);
+		return;
+	}
 	if (data->dirtyAll) changed.assign(1, window);
 	for (IRect& r : changed) r = IntersectRects(r, window);
 	std::erase_if(changed, [](const IRect& r) { return r.Empty(); });
 	MergeDamage(changed, isLayered ? LAYERED_COPY_COST : COPY_COST);
+	if (data->gpu) {
+		const PhaseScope phase(FramePhase::Paint);
+		for (const IRect& r : changed) CountSent(r.right - r.left, r.bottom - r.top);
+		if (!data->gpu->End(changed)) LoseGpu();
+		return;
+	}
 	if (changed.empty()) return;
 
 	const PhaseScope phase(FramePhase::Paint);
@@ -350,17 +418,14 @@ int RunFrameLoop(const std::function<bool()>& stopAfterFrame, FrameCosts* costs)
 	// Layered transparent windows let mouse events pass through alpha==0 pixels, so poll cursor
 	// movement and button clicks globally when any monitor window is layered.
 	bool hasLayered = false;
-	for (HWND hwnd : MonitorWindows()) {
-		if (GetWindowLongPtr(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) {
-			hasLayered = true;
-			break;
-		}
-	}
 	POINT initialCursor = {};
 	bool cursorInitialized = false;
-	if (hasLayered && GetCursorPos(&initialCursor)) {
-		cursorInitialized = true;
-	}
+	auto watchCursor = [&]() {
+		hasLayered = std::any_of(MonitorWindows().begin(), MonitorWindows().end(),
+			[](HWND hwnd) { return (GetWindowLongPtr(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) != 0; });
+		cursorInitialized = hasLayered && GetCursorPos(&initialCursor);
+	};
+	watchCursor();
 
 	KeyWatch keys;
 	MSG msg = {};
@@ -408,6 +473,12 @@ int RunFrameLoop(const std::function<bool()>& stopAfterFrame, FrameCosts* costs)
 				RefreshDesktopPlatforms();
 			}
 			RenderFrames(MonitorWindows());
+			if (s_gpuLost) {
+				s_gpuLost = false;
+				GpuPresenter::GiveUp();
+				ReopenMonitorWindows();
+				watchCursor();
+			}
 			if (stopAfterFrame && stopAfterFrame()) break;
 		}
 

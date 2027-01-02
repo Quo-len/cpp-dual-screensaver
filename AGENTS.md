@@ -45,7 +45,7 @@ dual-screensaver/                 # app sources
 ├── gfx/                          # portable drawing helpers (Frame, Color, PixelCanvas, RetroCanvas, GlyphAtlas, Overlay)
 ├── utils/                        # portable shared helpers (math, clock, OS interfaces)
 ├── assets/                       # embedded data (bad_apple.bin, headers, icons)
-├── platform/win32/               # Win32 entry point, Activation, IdleStart, Benchmark, HostScreen, backends, host/, config/
+├── platform/win32/               # Win32 entry point, WindowsStart, IdleStart, Benchmark, HostScreen, backends, host/, config/
 ├── platform/posix/               # Linux/macOS backend implementations
 ├── platform/sdl/                 # SDL3 host & config UI (Linux/macOS app `dualsaver`)
 ├── platform/macos/               # macOS `.saver` bundle wrapper
@@ -127,6 +127,11 @@ A saver that changes little per frame registers with `skipsClear`, draws everyth
 and otherwise only what changed. Helpers: `ScaledPresenter` (pixel buffers), `CellDamage` (text grids), `OverlayDamage`
 (a few shapes), `TileDamage` (many scattered changes).
 
+On Windows the savers listed in `SHOWN_BY_GPU` (`platform/win32/host/GpuPresenter.cpp`) draw straight into memory that the
+graphics card reads, which saves the copy to the window; without a usable graphics card they go through GDI like the others.
+Always use `frame.stride`, which is then not the width. A saver with a low-resolution picture can hand it over as
+`data->smallPicture` when `data->takesSmallPicture` is set, and the graphics card enlarges it (`RenderDungeon.cpp`).
+
 Colors in settings and themes use the COLORREF layout `0x00BBGGRR`; build them with `RgbRef` from
 `gfx/Color.h`, never the Win32 `RGB()` macro.
 
@@ -143,7 +148,7 @@ Portable code calls an interface header; each OS provides its own `.cpp`:
 The browser uses `platform/web/` for the first three (assets with `bad_apple.bin` downloaded on demand, no
 settings store because the page keeps settings in `localStorage`, simulated system readings) and `FontPosix.cpp` for fonts.
 
-`platform/win32/Activation.*` is the only code that changes how Windows starts the saver (the selected screensaver or the
+`platform/win32/WindowsStart.*` is the only code that changes how Windows starts the saver (the selected screensaver or the
 scheduled task). The settings window, Setup and the uninstaller all go through it, the last two with `/activate`, `/status`
 and `/quit`. The task runs `/idle`, and `IdleStart.*` decides whether the saver shows, waits or leaves.
 
