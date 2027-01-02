@@ -2,7 +2,7 @@
 
 What changed for users in each release. Downloads are on the [releases page](https://github.com/Quo-len/cpp-dual-screensaver/releases).
 
-## 1.6.0 (2027-01-02)
+## 1.5.2 (2027-01-02)
 
 Start any screensaver from its page in the settings.
 
