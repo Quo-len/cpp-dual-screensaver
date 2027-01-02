@@ -132,7 +132,10 @@ int PaintSaver(State& st, int x0, int y, int contentW, const Rect& viewport) {
     // Header
     f.caps.Draw(p, kCategoryNames[CategoryOf(*def)], { x0, y, x0 + contentW, y + st.S(16) }, t.accent, ui::kVCenter);
     y += st.S(20);
-    f.title.Draw(p, def->name, { x0, y, x0 + contentW, y + st.S(38) }, t.text, ui::kVCenter | ui::kEllipsis);
+    const Rect start = { x0 + contentW - st.S(120), y + st.S(1), x0 + contentW, y + st.S(37) };
+    DrawButton(st, start, L"Start now", true, IsHover(st, HitKind::StartSelected), true);
+    AddHit(st, start, HitKind::StartSelected, -1, viewport);
+    f.title.Draw(p, def->name, { x0, y, start.x0 - st.S(16), y + st.S(38) }, t.text, ui::kVCenter | ui::kEllipsis);
     y += st.S(42);
     if (info) {
         const int h = f.body.WrappedHeight(info->description, contentW);

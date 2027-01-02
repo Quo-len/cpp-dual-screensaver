@@ -7,6 +7,7 @@
 #include <SDL3/SDL.h>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -32,7 +33,7 @@ struct Theme {
 enum class HitKind {
     None, ListRow, ListCheck, PoolAll, PoolNone, PoolSwitch, AssignPrimary, AssignSecondary,
     ResetDefaults, Slider, ValueBox, BoolSwitch, Randomize, Cancel, Save,
-    StartPage, StartNow, ToggleXScreenSaver, SystemSettings, Uninstall
+    StartPage, StartNow, StartSelected, ToggleXScreenSaver, SystemSettings, Uninstall
 };
 
 struct Hit {
@@ -72,6 +73,7 @@ struct State {
     float density = 1.0f;       // pixels per window coordinate (mouse events)
     bool running = true;
     bool startSaver = false; // after the window has closed
+    std::function<void()> runSaver; // over the open window, until the user is back
     bool dirty = true;
 
     Theme theme;

@@ -1,5 +1,6 @@
 #include "ConfigUI.h"
 #include "ConfigState.h"
+#include "host/Host.h"
 #include "Settings.h"
 #include "Resource.h"
 #include <windowsx.h>
@@ -12,8 +13,6 @@
 #pragma comment(lib, "gdiplus.lib")
 #pragma comment(lib, "delayimp.lib")
 #pragma comment(linker,"/manifestdependency:\"type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
-
-extern HINSTANCE hInst;
 
 namespace config {
 namespace {
@@ -207,6 +206,21 @@ void StartNow(ConfigState& st) {
     CloseHandle(process.hProcess);
 }
 
+// Runs the saver of the open page with its settings as they are now, and saves nothing.
+void StartSelected(ConfigState& st) {
+    const Snapshot current = Snapshot::Capture();
+    g_ModePrimary = g_ModeSecondary = st.selected;
+    KillTimer(st.hwnd, kPreviewTimer);
+    EnableWindow(st.hwnd, FALSE); // the click that ends the saver must not press anything here
+    const DPI_AWARENESS_CONTEXT settingsDpi = SetThreadDpiAwarenessContext(st.saverDpi);
+    RunSaver(false, false);
+    SetThreadDpiAwarenessContext(settingsDpi);
+    current.Restore();
+    EnableWindow(st.hwnd, TRUE);
+    SetForegroundWindow(st.hwnd);
+    SetTimer(st.hwnd, kPreviewTimer, 33, nullptr);
+}
+
 void Activate(ConfigState& st, const Hit& hit) {
     switch (hit.kind) {
     case HitKind::PoolAll:
@@ -229,6 +243,9 @@ void Activate(ConfigState& st, const Hit& hit) {
         return;
     case HitKind::StartNow:
         StartNow(st);
+        break;
+    case HitKind::StartSelected:
+        StartSelected(st);
         break;
     case HitKind::Save:
         FinishAndClose(st, true);
@@ -469,6 +486,7 @@ LRESULT CALLBACK ConfigWindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
         }
         break;
     case WM_CLOSE:
+        if (!IsWindowEnabled(hwnd)) return 0; // a saver is running, see StartSelected
         if (st) {
             EndEdit(*st, true);
             if (HasUnsavedChanges(*st)) {
@@ -506,7 +524,7 @@ using namespace config;
 
 void ShowSettingsWindow(HINSTANCE hInstance)
 {
-    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    const DPI_AWARENESS_CONTEXT saverDpi = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
     Gdiplus::GdiplusStartupInput gdiplusInput;
     ULONG_PTR gdiplusToken = 0;
@@ -521,6 +539,7 @@ void ShowSettingsWindow(HINSTANCE hInstance)
     RegisterClassExW(&wc);
 
     ConfigState st;
+    st.saverDpi = saverDpi;
     st.saved = Snapshot::Capture();
     LoadStartChoice(st);
     if (g_ModePrimary >= 0 && g_ModePrimary < ScreensaverRegistry::GetCount()) st.selected = g_ModePrimary;

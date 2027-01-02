@@ -2,6 +2,18 @@
 
 What changed for users in each release. Downloads are on the [releases page](https://github.com/Quo-len/cpp-dual-screensaver/releases).
 
+## 1.6.0 (2027-01-02)
+
+Start any screensaver from its page in the settings.
+
+### New
+
+- **Start now** on every screensaver's page shows that screensaver on all monitors at once, with the settings as they are on the page. Nothing is saved, and you are back in the settings afterwards.
+
+### Fixed
+
+- The small mouse movement right after starting a screensaver no longer closes it.
+
 ## 1.5.1 (2027-01-02)
 
 A small update that fixes unplugging a monitor on Windows.

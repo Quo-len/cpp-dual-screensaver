@@ -634,6 +634,7 @@ int RunScreens(const Options& opt) {
     bool haveMouse = false;
     float mouseX = 0, mouseY = 0;
     uint64_t next = SDL_GetTicksNS();
+    const uint64_t settledNs = next + 500'000'000;  // the hand that started the saver may still move
     for (long frame = 0; running && (opt.frames < 0 || frame < opt.frames); ++frame) {
         SDL_Event e;
         bool displaysChanged = false;
@@ -659,7 +660,7 @@ int RunScreens(const Options& opt) {
             case SDL_EVENT_MOUSE_MOTION:
                 // The first event only records where the pointer is; small jitter is ignored.
                 if (!exitOnInput) break;
-                if (!haveMouse) {
+                if (!haveMouse || SDL_GetTicksNS() < settledNs) {
                     haveMouse = true;
                     mouseX = e.motion.x;
                     mouseY = e.motion.y;
@@ -747,7 +748,7 @@ int main(int argc, char** argv) {
     else if (opt.smoke) result = RunSmoke(opt.shotsDir);
     else {
         bool startSaver = !opt.config;
-        if (opt.config) result = RunConfigScreen(startSaver);
+        if (opt.config) result = RunConfigScreen(startSaver, [&] { RunScreens(opt); });
         if (startSaver) {
             if (opt.config) PickRandomModes();
             result = RunScreens(opt);

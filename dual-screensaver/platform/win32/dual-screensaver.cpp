@@ -223,21 +223,12 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPWSTR 
 	}
 
 	PickRandomModes();
-	RegisterScreenWindowClass(hInstance);
 
-	if (HasArg(lpCmdLine, { L"/p", L"/P" })) return RunPreview(lpCmdLine);
-
-	// Prevent Task Scheduler idle re-triggers from stacking a second fullscreen instance.
-	HANDLE instanceMutex = CreateMutexW(NULL, FALSE, L"Local\\DualSaverInstanceMutex");
-	if (instanceMutex && GetLastError() == ERROR_ALREADY_EXISTS) {
-		CloseHandle(instanceMutex);
-		return 0;
+	if (HasArg(lpCmdLine, { L"/p", L"/P" })) {
+		RegisterScreenWindowClass(hInstance);
+		return RunPreview(lpCmdLine);
 	}
 
-	CreateMonitorWindows(force4K);
-	const int exitCode = RunFrameLoop();
-	if (instanceMutex) CloseHandle(instanceMutex);
-	// Windows does this itself only for the screensaver it starts.
-	if (onIdle && activation::Read().lock) LockWorkStation();
-	return exitCode;
+	// Windows locks the PC itself only for the screensaver it starts.
+	return RunSaver(force4K, onIdle && activation::Read().lock);
 }

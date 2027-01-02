@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <utility>
 
 namespace {
 
@@ -169,6 +170,16 @@ void RequestClose(State& st) {
     if (answer != 2) FinishAndClose(st, answer == 1);
 }
 
+// Runs the saver of the open page with its settings as they are now, and saves nothing.
+void StartSelected(State& st) {
+    const Snapshot current = Snapshot::Capture();
+    g_ModePrimary = g_ModeSecondary = st.selected;
+    st.runSaver();
+    current.Restore();
+    SDL_ShowCursor();
+    SDL_RaiseWindow(st.window);
+}
+
 void Activate(State& st, const Hit& hit) {
     switch (hit.kind) {
     case HitKind::PoolAll: g_RandomPool = AllSaversMask(); break;
@@ -178,6 +189,7 @@ void Activate(State& st, const Hit& hit) {
     case HitKind::ResetDefaults: ResetSelectedToDefaults(st); break;
     case HitKind::Cancel: FinishAndClose(st, false); return;
     case HitKind::Save: FinishAndClose(st, true); return;
+    case HitKind::StartSelected: StartSelected(st); break;
     case HitKind::StartNow:
     case HitKind::ToggleXScreenSaver:
     case HitKind::SystemSettings:
@@ -411,10 +423,11 @@ void Present(State& st, bool tick) {
 
 } // namespace
 
-int RunConfigScreen(bool& startSaver) {
+int RunConfigScreen(bool& startSaver, std::function<void()> runSaver) {
     // Closing the window asks about unsaved changes first, so it must not also quit the app.
     SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
     State st;
+    st.runSaver = std::move(runSaver);
     st.window = SDL_CreateWindow("DualSaver Settings", kClientW, kClientH,
                                  SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN);
     st.renderer = st.window ? SDL_CreateRenderer(st.window, nullptr) : nullptr;

@@ -27,7 +27,7 @@ struct Theme {
 
 enum class HitKind {
     None, ListRow, ListCheck, PoolAll, PoolNone, PoolSwitch, AssignPrimary, AssignSecondary,
-    ResetDefaults, Slider, ValueBox, BoolSwitch, Randomize, Cancel, Save, StartPage, StartMode, StartNow
+    ResetDefaults, Slider, ValueBox, BoolSwitch, Randomize, Cancel, Save, StartPage, StartMode, StartNow, StartSelected
 };
 
 struct Hit {
@@ -63,6 +63,7 @@ constexpr int kStartPage = -1;
 
 struct ConfigState {
     HWND hwnd = nullptr;
+    DPI_AWARENESS_CONTEXT saverDpi = nullptr; // what a saver runs with; the settings use a sharper one
     float scale = 1.0f;
     Theme theme;
     Fonts fonts;

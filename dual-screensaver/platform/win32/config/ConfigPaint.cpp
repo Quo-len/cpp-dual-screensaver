@@ -125,7 +125,10 @@ int PaintSaver(ConfigState& st, HDC dc, int x0, int y, int contentW, const RECT&
     RECT cat = { x0, y, x0 + contentW, y + st.S(16) };
     DrawTextIn(st, dc, kCategoryNames[info ? info->category : CatRetro], cat, st.fonts.caps, t.accent, DT_SINGLELINE | DT_VCENTER);
     y += st.S(20);
-    RECT title = { x0, y, x0 + contentW, y + st.S(38) };
+    const RECT start = { x0 + contentW - st.S(120), y + st.S(1), x0 + contentW, y + st.S(37) };
+    DrawButton(st, dc, start, L"Start now", true, IsHover(st, HitKind::StartSelected), true);
+    AddHit(st, start, HitKind::StartSelected, -1, viewport);
+    RECT title = { x0, y, start.left - st.S(16), y + st.S(38) };
     DrawTextIn(st, dc, def->name, title, st.fonts.title, t.text, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     y += st.S(42);
     if (info) {

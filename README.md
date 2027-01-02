@@ -233,7 +233,8 @@ Settings are stored in `~/Library/Application Support/DualSaver/settings.ini`. T
 
 The settings window looks and works the same on every OS: pick a saver on the left to see its live preview,
 tick the savers the random pool may pick, assign the saver to the primary or secondary display, and adjust its
-settings with sliders, switches or by typing a value. Keyboard: **↑/↓** select a saver, **Space** toggles it in
+settings with sliders, switches or by typing a value. **Start now** shows that saver on every display at once and
+saves nothing. Keyboard: **↑/↓** select a saver, **Space** toggles it in
 the random pool, **←/→** move the last-used slider (hold **Shift** for ten steps), **Enter** saves and closes,
 **Esc** closes without saving. It follows the system light or dark theme.
 

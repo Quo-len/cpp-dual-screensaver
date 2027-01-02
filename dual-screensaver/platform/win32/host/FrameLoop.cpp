@@ -49,9 +49,11 @@ private:
 };
 
 // Tells when the user moves the mouse. Windows moves the pointer too, right after a monitor is
-// plugged in or unplugged, and that must not end the saver.
+// plugged in or unplugged, and that must not end the saver. Neither must the hand that just started it.
 class MouseWatch {
 public:
+	MouseWatch() { GetCursorPos(&start_); }
+
 	bool Moved()
 	{
 		POINT pointer;
@@ -61,15 +63,15 @@ public:
 			layout_ = layout;
 			settledMs_ = NowMs() + SETTLE_MS;
 		}
-		if (!hasStart_ || NowMs() < settledMs_) {
+		if (NowMs() < settledMs_) {
 			start_ = pointer;
-			hasStart_ = true;
 			return false;
 		}
 		return abs(pointer.x - start_.x) > 5 || abs(pointer.y - start_.y) > 5;
 	}
 
 private:
+	static constexpr uint64_t START_MS = 500;
 	static constexpr uint64_t SETTLE_MS = 2000;
 	using Layout = std::array<int, 5>;
 
@@ -80,9 +82,8 @@ private:
 	}
 
 	Layout layout_ = CurrentLayout();
-	uint64_t settledMs_ = 0;
+	uint64_t settledMs_ = NowMs() + START_MS;
 	POINT start_ = {};
-	bool hasStart_ = false;
 };
 
 LONGLONG GetQpf()
@@ -526,4 +527,22 @@ int RunFrameLoop(const std::function<bool()>& stopAfterFrame, FrameCosts* costs)
 	StopDesktopWatch();
 	if (hTimer) CloseHandle(hTimer);
 	return (int)msg.wParam;
+}
+
+int RunSaver(bool force4K, bool lockAfterwards)
+{
+	// Prevent Task Scheduler idle re-triggers from stacking a second fullscreen instance.
+	HANDLE instanceMutex = CreateMutexW(NULL, FALSE, L"Local\\DualSaverInstanceMutex");
+	if (instanceMutex && GetLastError() == ERROR_ALREADY_EXISTS) {
+		CloseHandle(instanceMutex);
+		return 0;
+	}
+
+	RegisterScreenWindowClass(hInst);
+	CreateMonitorWindows(force4K);
+	const int exitCode = RunFrameLoop();
+	if (lockAfterwards) LockWorkStation();
+	CloseMonitorWindows();
+	if (instanceMutex) CloseHandle(instanceMutex);
+	return exitCode;
 }

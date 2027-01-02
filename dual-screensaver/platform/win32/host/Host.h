@@ -50,6 +50,9 @@ void PresentWindow(HWND hwnd, HostScreen* data);
 // Pumps messages and renders every monitor window at 30 fps until WM_QUIT; returns its code.
 // Adds up what each phase costs in `costs` when given.
 int RunFrameLoop(const std::function<bool()>& stopAfterFrame = {}, FrameCosts* costs = nullptr);
+// Shows the saver on every monitor until the user is back; returns at once when another
+// DualSaver does so already. Can lock the PC before the desktop is visible again.
+int RunSaver(bool force4K, bool lockAfterwards);
 
 // DebugHud.cpp: the F5 performance overlay.
 void DrawDebugHUD(HDC hdc, HostScreen* data, int width, int height, int mode);
